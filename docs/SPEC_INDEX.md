@@ -1,6 +1,6 @@
 # 🏔️ ĐẶC TẢ HỆ THỐNG TỔNG QUAN — LÊN NÚI PERSONAL SUPER APP
 
-> **Phiên bản hiện tại:** `v2.3.1`  
+> **Phiên bản hiện tại:** `v2.6.0`  
 > **Cập nhật lần cuối:** `2026-11-29`  
 > **Nền tảng:** Windows Desktop App (Electron Native + Node.js Background Daemon `127.0.0.1:5173` + React 18 + TypeScript + Vite)  
 > **Nhật ký phiên bản chi tiết:** Xem [`docs/CHANGELOG.md`](./CHANGELOG.md)
@@ -15,9 +15,9 @@
 |---|---|---|---|---|---|
 | 1 | `MONK` | ⛰️ **Lên Núi (Monk Mode)** — Kỷ luật, Công Phá, Pomodoro, Nghi Thức, Luật Núi | `Alt + 1` | [`01-monk-mode.md`](./specs/01-monk-mode.md) | `v2.1.0` |
 | 2 | `CHINESE` | 🏮 **Huáyǔ Hub (华语枢纽)** — Cẩm Nang Học Tiếng Trung All-in-One | `Alt + 2` | [`02-huayu-hub.md`](./specs/02-huayu-hub.md) | `v2.0.0` |
-| 3 | `FINANCE` | 💰 **Sổ Tài Chính Cá Nhân** — Personal Finance Pro | `Alt + 3` | [`03-finance-pro.md`](./specs/03-finance-pro.md) | `v2.3.1` |
-| 4 | `NOTES` | 🧠 **MindVault** — Nhật Ký, Kho Tư Duy & Bí Kíp Sống | `Alt + 4` | [`04-mindvault-notes.md`](./specs/04-mindvault-notes.md) | `v2.1.0` |
-| 5 | `VAULT` | 🔐 **Két Mật Khẩu** — Zero-Knowledge Password Vault | `Alt + 5` | [`05-password-vault.md`](./specs/05-password-vault.md) | `v2.3.1` |
+| 3 | `TOOLS` | 🧰 **Trạm Tiện Ích Đa Năng** — 10 Tiện Ích All-in-One (Tiền Tệ, Âm Lịch, Lương, Âm Thanh, QR/VietQR, Chữ Hán...) | `Alt + 3` | [`03-utility-tools.md`](./specs/03-utility-tools.md) | `v2.6.0` |
+| 4 | `NOTES` | 🧠 **MindVault** — Nhật Ký, Kho Tư Duy & Bí Kíp Sống | `Alt + 4` | [`04-mindvault-notes.md`](./specs/04-mindvault-notes.md) | `v2.5.0` |
+| 5 | `VAULT` | 🔐 **Két Mật Khẩu** — Zero-Knowledge Password Vault | `Alt + 5` | [`05-password-vault.md`](./specs/05-password-vault.md) | `v2.4.0` |
 
 ---
 
@@ -31,7 +31,7 @@
   - Cầu nối bảo mật **Vault Bridge** (`/api/vault-bridge/*`) chỉ giữ phiên trong RAM, xác thực Origin + token 256-bit, cùng tính năng **Auto-Type** qua stdin.
   - Bộ phát hiện ứng dụng Live Stream / Họp nhóm / Quay màn hình (`/api/daemon/stream-shield-status`).
 - **Electron Native Window (`electron/main.cjs`, `electron/preload.cjs`)**: Cửa sổ desktop gốc kết nối trực tiếp tới `desktop-server.mjs`, mở khóa các quyền cấp nhân Windows:
-  - **Lá Chắn Chống Lộ Live Stream (`setContentProtection` / `WDA_EXCLUDEFROMCAPTURE`)** khiến OBS, Discord, Google Meet, Zoom, Teams... thấy **đen thui** khi mở Tài Chính hoặc Két Mật Khẩu, trong khi mắt người dùng vẫn nhìn rõ 100%.
+  - **Lá Chắn Chống Lộ Live Stream (`setContentProtection` / `WDA_EXCLUDEFROMCAPTURE`)** khiến OBS, Discord, Google Meet, Zoom, Teams... thấy **đen thui** khi mở Két Mật Khẩu, trong khi mắt người dùng vẫn nhìn rõ 100%.
   - **Chụp Màn Hình Chủ Động Xuyên Khiên (`captureSafeScreenshot` / `Ctrl + Shift + S`)**: Chụp thẳng từ bộ dựng hình nội bộ Chromium vào Clipboard & `data/screenshots/` mà không hạ lớp chống quay màn hình dù chỉ 1 mili-giây.
 
 ### 2.2. Cấu Trúc Lưu Trữ (`MonkDatabaseSchema` trong `src/types/models.ts`)
@@ -39,7 +39,7 @@ Toàn bộ 5 mini-app nằm trong 1 file JSON chuẩn duy nhất `data/len-nui-d
 - `session`, `peakGoals`, `ritualGroups`, `dailyStrikes`, `reflectionJournals`, `sacredScrolls`, `violations`, `climbingSchedulePlan`, `focusSessionLogs`, `books`, `bookReadingLogs` → **Lên Núi (Monk)**
 - `optimizationNotes` → **Dùng chung sống** giữa **MindVault (Mẹo, Bí Kíp & Ý Tưởng)** và **Monk Pomodoro / Lịch AI**
 - `huayuHub` → **Huáyǔ Hub (Tiếng Trung)**
-- `financeHub` → **Sổ Tài Chính Cá Nhân**
+- `toolsHub` → **Trạm Tiện Ích Đa Năng** (Danh sách tiền tệ theo dõi, cặp biểu đồ, tỷ giá lưu cache offline...)
 - `notesHub` → **MindVault (Nhật Ký & Kho Tư Duy)**
 - `passwordVault` → **Két Mật Khẩu** (CHỈ lưu vỏ mã hóa `AES-256-GCM`, tuyệt đối không lưu chữ rõ)
 
@@ -47,8 +47,8 @@ Toàn bộ 5 mini-app nằm trong 1 file JSON chuẩn duy nhất `data/len-nui-d
 1. **Pomodoro Xuyên App**: Đồng hồ Pomodoro chạy liên tục trên góc màn hình & desktop widget khi bạn chuyển qua lại giữa cả 5 mini-app; bấm **"Mở phiên Pomodoro"** lập tức quay về phòng Tập Trung.
 2. **Huáyǔ Hub → Monk Pomodoro**: Bấm `⏱️ Học Pomo` trên bất kỳ tài nguyên tiếng Trung nào để khởi chạy Pomodoro và tính vào Quỹ Thời Gian.
 3. **Thư Phòng Sách Monk ↔ MindVault**: Kéo 1 chạm trích dẫn sách sang Kho Tư Duy; Nhật Ký MindVault tự hiện dấu ấn Công phá & phút tập trung trong ngày từ Monk; Bí Kíp ghim trong MindVault tự hiện trong phòng Pomodoro Monk.
-4. **Lá Chắn Live Stream (`Stream Shield`)**: Tự động bảo vệ `FINANCE` & `VAULT` trên OBS/Discord/Meet/Zoom mà vẫn cho phép học nhóm live stream bình thường ở `MONK`, `CHINESE`, `NOTES`.
-5. **Tìm Nhanh Toàn Super App (`Ctrl + K`)**: Nhảy tức thì tới mọi Đỉnh Núi, Todo, Sách, Nhật Ký, Tư Duy, Bí Kíp và Két Mật Khẩu.
+4. **Lá Chắn Live Stream (`Stream Shield`)**: Tự động bảo vệ `VAULT` (Két Mật Khẩu) trên OBS/Discord/Meet/Zoom mà vẫn cho phép học nhóm live stream bình thường ở `MONK`, `CHINESE`, `TOOLS`, `NOTES`.
+5. **Tìm Nhanh Toàn Super App (`Ctrl + K`)**: Nhảy tức thì tới mọi Đỉnh Núi, Todo, Sách, Tiện Ích Tiền Tệ, Nhật Ký, Tư Duy, Bí Kíp và Két Mật Khẩu.
 
 ---
 
@@ -56,7 +56,7 @@ Toàn bộ 5 mini-app nằm trong 1 file JSON chuẩn duy nhất `data/len-nui-d
 
 | Phím tắt | Tác dụng |
 |---|---|
-| `Alt + 1` / `2` / `3` / `4` / `5` | Chuyển nhanh giữa 5 mini-app (Monk / Tiếng Trung / Tài Chính / Ghi Chú / Két Mật Khẩu) |
+| `Alt + 1` / `2` / `3` / `4` / `5` | Chuyển nhanh giữa 5 mini-app (Monk / Tiếng Trung / Tiện Ích / Ghi Chú / Két Mật Khẩu) |
 | `Ctrl + K` | Mở hộp Tìm kiếm & Điều hướng nhanh toàn Super App |
 | `Ctrl + 1..9`, `Ctrl + 0` | Chuyển nhanh 10 tab trong Lên Núi (Monk Mode) |
 | `Ctrl + Shift + S` | Chụp ảnh màn hình cửa sổ app an toàn vào Clipboard + `data/screenshots/` (xuyên lớp Stream Shield!) |

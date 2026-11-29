@@ -15,7 +15,12 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { DailyStrikeTodoEntity, MonkDatabaseSchema, SIDE_QUEST_GOAL_ID } from '../types/models';
+import {
+  DailyStrikeTodoEntity,
+  MonkDatabaseSchema,
+  SIDE_QUEST_GOAL_ID,
+  UtilityToolId,
+} from '../types/models';
 
 export interface QuickCommandTarget {
   id: string;
@@ -43,6 +48,7 @@ interface QuickCommandPaletteProps {
       | 'TANG_KINH_CAC'
       | 'SETTINGS'
   ) => void;
+  onOpenToolsHub?: (toolId?: UtilityToolId) => void;
   onOpenNotesHub?: (subTab?: 'OVERVIEW' | 'DIARY' | 'MINDSET' | 'HACKS') => void;
   onOpenPasswordVault?: () => void;
   onSelectGoal: (goalId: string) => void;
@@ -56,6 +62,7 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   db,
   onClose,
   onSelectOuterTab,
+  onOpenToolsHub,
   onOpenNotesHub,
   onOpenPasswordVault,
   onSelectGoal,
@@ -179,6 +186,81 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
         shortcut: 'Ctrl+0',
         onSelect: () => onSelectOuterTab('SETTINGS'),
       },
+      ...(onOpenToolsHub
+        ? [
+            {
+              id: 'app-tools-currency',
+              group: 'TAB' as const,
+              title: '💱 Tiện Ích: Chuyển Đổi Tiền Tệ & Biểu Đồ Tỷ Giá',
+              subtitle: 'Quy đổi USD, VND, CNY, EUR, JPY, BTC... theo thời gian thực + Biểu đồ lịch sử 1D→2Y',
+              shortcut: 'Alt+3',
+              onSelect: () => onOpenToolsHub('CURRENCY'),
+            },
+            {
+              id: 'app-tools-unit-clock',
+              group: 'TAB' as const,
+              title: '📏 Tiện Ích: Quy Đổi Đơn Vị & Đồng Hồ Thế Giới',
+              subtitle: 'Đổi độ dài, cân nặng/vàng, diện tích, dữ liệu & so sánh múi giờ VN/CN/US/EU/JP',
+              onSelect: () => onOpenToolsHub('UNIT_CLOCK'),
+            },
+            {
+              id: 'app-tools-lunar',
+              group: 'TAB' as const,
+              title: '📅 Tiện Ích: Lịch Âm–Dương Việt Nam & Đếm Ngược',
+              subtitle: 'Đổi ngày Dương ↔ Âm, Can Chi, tính khoảng cách ngày & đếm ngược Tết/HSK',
+              onSelect: () => onOpenToolsHub('LUNAR_DATE'),
+            },
+            {
+              id: 'app-tools-calc',
+              group: 'TAB' as const,
+              title: '🧮 Tiện Ích: Lương Gross↔Net VN, Chia Bill, Lãi Kép & Trả Góp',
+              subtitle: 'Bộ 4 máy tính đời sống chuẩn quy định BHXH & Thuế TNCN Việt Nam',
+              onSelect: () => onOpenToolsHub('SMART_CALC'),
+            },
+            {
+              id: 'app-tools-ambient',
+              group: 'TAB' as const,
+              title: '🎧 Tiện Ích: Bàn Trộn Âm Thanh Tập Trung (Offline)',
+              subtitle: 'Phối trộn mưa, biển, lửa trại, Brown Noise, sóng Alpha 10Hz chống ồn',
+              onSelect: () => onOpenToolsHub('AMBIENT'),
+            },
+            {
+              id: 'app-tools-wellness',
+              group: 'TAB' as const,
+              title: '😴 Tiện Ích: Chu Kỳ Giấc Ngủ 90p, Nhịp Thở & BMI/TDEE',
+              subtitle: 'Tính giờ ngủ/dậy tỉnh táo, thở 4-4-4-4 / 4-7-8, nghỉ mắt 20-20-20',
+              onSelect: () => onOpenToolsHub('WELLNESS'),
+            },
+            {
+              id: 'app-tools-scratchpad',
+              group: 'TAB' as const,
+              title: '📋 Tiện Ích: Sổ Nháp Tạm, Dọn Văn Bản & So Sánh Diff',
+              subtitle: 'Đếm từ Việt/Chữ Hán, lọc dòng trùng, xóa rác copy web & so sánh 2 văn bản',
+              onSelect: () => onOpenToolsHub('SCRATCHPAD'),
+            },
+            {
+              id: 'app-tools-qr',
+              group: 'TAB' as const,
+              title: '🖼️ Tiện Ích: Tạo Mã QR / VietQR & Nén/Đổi Đuôi Ảnh Offline',
+              subtitle: 'Tạo mã VietQR chuyển khoản 20+ ngân hàng VN, Wi-Fi & nén WebP/JPG cục bộ',
+              onSelect: () => onOpenToolsHub('QR_IMAGE'),
+            },
+            {
+              id: 'app-tools-chinese',
+              group: 'TAB' as const,
+              title: '🇨🇳 Tiện Ích: Chữ Hán Nhanh (Giản↔Phồn, Đọc zh-CN, Sổ Từ)',
+              subtitle: 'Đổi Giản thể ↔ Phồn thể, tách câu luyện nghe, đếm chữ Hán & xuất TSV Anki',
+              onSelect: () => onOpenToolsHub('CHINESE_TOOLS'),
+            },
+            {
+              id: 'app-tools-wheel',
+              group: 'TAB' as const,
+              title: '🎲 Tiện Ích: Vòng Quay Quyết Định, Đồng Xu & Số Ngẫu Nhiên',
+              subtitle: 'Quay ngẫu nhiên đỡ phân vân việc nhỏ',
+              onSelect: () => onOpenToolsHub('WHEEL'),
+            },
+          ]
+        : []),
       ...(onOpenNotesHub
         ? [
             {

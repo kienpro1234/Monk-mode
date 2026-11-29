@@ -1,0 +1,63 @@
+# 🧰 ĐẶC TẢ MINI-APP #3: TRẠM TIỆN ÍCH ĐA NĂNG — UTILITY TOOLBOX (10 IN 1)
+
+> **Mã Mini-App:** `TOOLS` | **Phím tắt:** `Alt + 3` | **Phiên bản:** `v2.6.0`  
+> **Cập nhật lần cuối:** `2026-11-29`  
+> **Dữ liệu chính (`MonkDatabaseSchema`):** `toolsHub` (`activeToolId`, `currency`, `countdowns`, `scratchpads`, `activeScratchpadId`, `chineseVocabNotes`, `wheelOptions`, `wheelPresets`)  
+> **File nguồn chính:** `src/views/ToolsAppView.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/CurrencyFlags.tsx`, `src/components/tools/*.tsx`, `src/services/currencyEngine.ts`, `src/services/vietLunarCalendar.ts`, `src/services/qrCodeEngine.ts`, `src/services/chineseQuickEngine.ts`, `src/utils/ambientAudioEngine.ts`
+
+---
+
+## 1. Mục Đích & Vai Trò
+**Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt + 3`)** là tổ hợp **10 công cụ thiết thực All-in-One** phục vụ trực tiếp đời sống, năng suất tập trung, sức khỏe, sáng tạo nội dung và học Tiếng Trung — chạy ưu tiên offline cục bộ, không quảng cáo, tích hợp phím nhảy nhanh qua `Ctrl + K`.
+
+---
+
+## 2. Danh Sách 10 Tiện Ích Tích Hợp (4 Khu Vực Sidebar)
+
+### ⭐ Khu vực Tiền Tệ
+1. **💱 Chuyển Đổi Tiền Tệ & Biểu Đồ Tỷ Giá (`CURRENCY`)**:
+   - **Nguồn tỷ giá chuẩn thời gian thực:** kết hợp song song **Coinbase Live Spot FX** (cập nhật từng phút, khớp sát tỷ giá thị trường & Vietcombank trung bình) + **Open ExchangeRate-API** (166 tiền tệ) + bổ sung kim loại quý `XAU/XAG`, hiển thị giờ:phút:giây & ngày thực địa phương (`HH:mm:ss • DD/MM/YYYY`), tự đồng bộ mỗi 5 phút & lưu cache offline vào `data/len-nui-db.json`.
+   - **`Convert`:** 65+ tiền tệ thế giới + Crypto/Vàng kèm **quốc kỳ tròn SVG sắc nét offline**, nhập phép tính trực tiếp (`+ - * /`), bàn phím máy tính nhanh, thêm/bớt/sắp xếp, copy 1 chạm, đổi định dạng `1.234,56` ↔ `1,234.56`, chế độ **Song song Desktop**.
+   - **`Chart`:** Biểu đồ vùng SVG lịch sử thực **`1D | 1W | 1M | 3M | 6M | 1Y | 2Y`** tự đổi tông đỏ/xanh theo xu hướng, crosshair rê chuột xem từng ngày, thống kê Cao/Thấp/Trung bình, đảo cặp 1 chạm (`⇅`), mở khóa miễn phí 100% mọi cặp tiền.
+
+### 🔋 Nhóm 1 — Đời Sống & Tính Toán Hằng Ngày
+2. **📏 Quy Đổi Đơn Vị & Đồng Hồ Thế Giới (`UNIT_CLOCK`)**:
+   - 7 nhóm đơn vị (Độ dài, Cân nặng + lượng/chỉ vàng VN, Diện tích + sào/mẫu VN, Nhiệt độ, Tốc độ, Dung lượng số + Mbps/MB/s, Thể tích) quy đổi đồng loạt mọi đơn vị + copy 1 chạm.
+   - Đồng hồ thế giới 10 thành phố (VN, Trung Quốc, Nhật, Hàn, Singapore, Úc, Anh, Châu Âu, Mỹ Đông/Tây) kèm **thanh trượt mô phỏng 24h theo giờ Việt Nam**.
+3. **📅 Lịch Âm–Dương Việt Nam & Đếm Ngược (`LUNAR_DATE`)**:
+   - Lịch Âm–Dương thiên văn chuẩn múi giờ UTC+7 (1900–2100, hỗ trợ tháng nhuận, Can Chi Năm/Tháng/Ngày, Con Giáp, lễ Tết VN), đổi 2 chiều Dương ↔ Âm.
+   - Tính khoảng cách ngày (kèm ngày làm việc T2–T6) & cộng/trừ ngày từ mốc.
+   - Bộ đếm ngược mốc quan trọng lưu bền vững vào DB (tự động tính sẵn **Tết Nguyên Đán tiếp theo**).
+4. **🧮 Bộ Tính Nhanh Đời Sống (`SMART_CALC`)**:
+   - **Lương Gross ↔ Net Việt Nam**: đầy đủ BHXH (8%), BHYT (1.5%), BHTN (1%), 4 vùng lương tối thiểu, chọn mức giảm trừ gia cảnh 2025/2026, chi tiết 7 bậc Thuế TNCN & tổng chi phí công ty.
+   - **Chia Tiền Nhóm (Split Bill)**: chia đều hoặc *ai ăn gì tính nấy*, tự chia VAT/Tip/Voucher theo tỷ lệ + nút Copy tin nhắn gửi Zalo.
+   - **Lãi Kép Tiết Kiệm**: mô phỏng vốn gốc + góp tháng + lãi suất kèm biểu đồ cột chồng SVG.
+   - **Giảm Giá Chồng & So Sánh Trả Góp**: giảm chồng 2 tầng + VAT, so sánh trả góp 0% (phí chuyển đổi) vs trả góp có lãi suất dư nợ giảm dần.
+
+### 🧠 Nhóm 2 — Năng Suất, Sức Khỏe & Tập Trung Sâu
+5. **🎧 Bàn Trộn Âm Thanh Tập Trung (`AMBIENT`)**:
+   - Tổng hợp Web Audio API **100% offline** dạng singleton (tiếp tục phát mượt khi bạn chuyển qua Monk Mode, Huáyǔ Hub hay MindVault).
+   - 8 kênh độc lập: Mưa rào, Sấm rền xa, Sóng biển, Lửa trại tí tách, Gió rừng đêm, Quán cà phê, Brown Noise chống ồn, Sóng Alpha 10Hz binaural + 5 Preset 1 chạm + hẹn giờ tự tắt (`15/30/45/60p`).
+6. **😴 Chu Kỳ Giấc Ngủ 90p, Nhịp Thở & Sức Khỏe (`WELLNESS`)**:
+   - Tính khung giờ ngủ/dậy theo chu kỳ 90 phút (kèm độ trễ chìm giấc ngủ).
+   - Dẫn nhịp thở trực quan: **Box Breathing 4-4-4-4**, **Thở 4-7-8**, **Xả não 4-2-6**, **Nghỉ mắt 20-20-20** có chuông báo chuyển pha.
+   - Tính **BMI (thang WHO Châu Á)**, **BMR**, **TDEE**, Calo giảm mỡ/tăng cơ & **lượng nước cần uống mỗi ngày**.
+7. **📋 Sổ Nháp Tạm, Đếm Chữ & So Sánh Diff (`SCRATCHPAD`)**:
+   - Đa tab nháp tự lưu vào DB, đếm sống từ Việt/Anh, **chữ Hán**, ký tự, dòng & thời gian đọc; 10 nút dọn định dạng rác / lọc dòng trùng / sắp xếp / đổi hoa thường / Undo.
+   - Bộ so sánh 2 đoạn văn bản **LCS Line Diff** đánh dấu rõ dòng thêm mới (`+`) và đã xóa (`−`).
+
+### ⚡ Nhóm 3 — Công Việc, Nội Dung & Học Tiếng Trung
+8. **🖼️ Tạo Mã QR / VietQR & Nén/Đổi Đuôi Ảnh Offline (`QR_IMAGE`)**:
+   - Trình mã hóa QR chuẩn **ISO/IEC 18004** (pure TypeScript offline) hỗ trợ **VietQR NAPAS 247 + CRC-16/CCITT-FALSE** cho 20 ngân hàng VN, Link/Text UTF-8, Wi-Fi tự kết nối, Danh thiếp vCard — tải & copy PNG 1 chạm.
+   - Phòng nén, đổi đuôi (**WebP / JPEG / PNG**) & Resize ảnh 100% cục bộ trên trình duyệt (kéo thả, chọn nhiều ảnh hoặc dán `Ctrl + V`), hiện dung lượng gốc vs sau nén.
+9. **🇨🇳 Tiện Ích Chữ Hán Nhanh (`CHINESE_TOOLS`)**:
+   - Chuyển đổi 2 chiều **Giản thể ↔ Phồn thể** (phủ dày nhóm chữ HSK 1–6), đếm tổng chữ Hán thực & chữ không trùng.
+   - Tách từng câu kèm nút **🔊 Đọc phát âm `zh-CN`** chỉnh tốc độ (`0.65x / 0.85x / 1.0x`), bảng tần suất chữ Hán bấm 1 chạm lưu vào **Sổ từ vựng chưa biết** (lưu bền vững vào DB + Copy TSV nhập Anki/Quizlet/Excel).
+10. **🎲 Vòng Quay Quyết Định (`WHEEL`)**:
+    - Vòng quay SVG vật lý giảm tốc mượt kèm tiếng gõ mõ qua từng ô, 4 bộ mẫu nhanh, tùy chọn loại mục đã trúng, lưu danh sách riêng + **Tung đồng xu & Bốc số ngẫu nhiên**.
+
+---
+
+## 3. Lịch Sử Phiên Bản Mini-App
+- **`v2.6.0` (2026-11-29)**: Nâng cấp nguồn tỷ giá Currency Pro lên **Coinbase Real-Time Spot + Open FX** chuẩn xác từng phút và hiển thị đúng ngày/giờ thực địa phương; bổ sung trọn vẹn **9 tiện ích mới across 3 nhóm** (nâng tổng lên 10 công cụ All-in-One), sidebar phân nhóm và tích hợp nhảy nhanh `Ctrl + K`.
+- **`v2.5.0` (2026-11-29)**: Ra mắt **Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt + 3`)** thay thế mini-app Tài Chính Cá Nhân cũ; hoàn thiện tiện ích đầu tiên **Currency Pro** (`Convert` + `Chart` 1D→2Y + 65+ tiền tệ/Crypto/Vàng + Quốc kỳ SVG offline).

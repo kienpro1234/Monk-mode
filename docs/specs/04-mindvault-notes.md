@@ -1,6 +1,6 @@
 # 🧠 ĐẶC TẢ MINI-APP #4: MINDVAULT — SỔ GHI CHÚ, NHẬT KÝ & TƯ DUY
 
-> **Mã Mini-App:** `NOTES` | **Phím tắt:** `Alt + 4` | **Phiên bản:** `v2.1.0`  
+> **Mã Mini-App:** `NOTES` | **Phím tắt:** `Alt + 4` | **Phiên bản:** `v2.5.0`  
 > **Cập nhật lần cuối:** `2026-11-29`  
 > **Dữ liệu chính (`MonkDatabaseSchema`):** `notesHub` (`diaryEntries`, `mindsetNotes`, `privacyDiaryBlur`, `customPrompts`) + dùng chung sống `optimizationNotes` với Monk  
 > **File nguồn chính:** `src/views/NotesAppView.tsx`, `src/components/NotesModals.tsx`, `src/components/MarkdownRenderer.tsx`, `src/services/notesEngine.ts`
@@ -37,10 +37,12 @@ Không gian ghi chú cá nhân thay thế Notion, được thiết kế chuyên 
    - 4 nhóm (*1 Công Đôi Việc*, *Cách Học Nhanh*, *Life Hack*, *Ý Tưởng Mới*) + **Độ đỉnh 1–5⭐**, **Trạng thái kiểm chứng** (`💡 Mới` / `🧪 Đang thử` / `🏆 Đỉnh`), bộ đếm **⚡ Áp dụng hôm nay (+1)**, và **📌 Ghim vào Pomodoro Monk**.
 5. **🏷️ Thẻ, Liên Kết & Sao Lưu (`ARCHIVE`)**:
    - Trình khám phá `#tags` nối xuyên 3 kho + **Liên kết ngược (Backlinks)** giữa các ghi chú chung thẻ.
-   - Trình soạn thảo Markdown an toàn kèm **chế độ Song Song (viết + xem trước)** và **checkbox `- [ ]` bấm tick trực tiếp ngoài giao diện đọc**.
+   - Trình soạn thảo Markdown an toàn kèm **chế độ Song Song (viết + xem trước)**, thanh đếm từ/ký tự trực tiếp và **checkbox `- [ ]` bấm tick trực tiếp ngoài giao diện đọc**.
+   - **Không gian soạn thảo ngang rộng rãi (2 cột desktop — `1320px`)**: toàn bộ các hộp thoại viết **Nhật Ký**, **Tư Duy** và **Bí Kíp** sử dụng bố cục 2 cột rộng thoáng (cột trái rộng ~63% chuyên viết nội dung & Markdown toàn chiều ngang; cột phải gọn gàng cho ngày, tâm trạng, năng lượng, nguồn, thẻ `#tags` và ảnh đính kèm).
    - **Xuất toàn bộ ra file Markdown (`.md`)** (tương thích Obsidian/Notion) + **Sao lưu / Nhập JSON**.
 
 ---
 
 ## 3. Lịch Sử Phiên Bản Mini-App
+- **`v2.5.0` (2026-11-29)**: Mở rộng toàn bộ hộp thoại soạn thảo Nhật Ký, Tư Duy và Bí Kíp (`NotesModals.tsx`) lên kích thước ngang rộng `1320px` với bố cục 2 cột desktop thân thiện, vá triệt để lỗi bị kẹp `max-width: 780px` và lỗi ô nhập liệu/khung Markdown bị hẹp; thêm thanh đếm từ & ký tự trong khung viết.
 - **`v2.1.0` (2026-11-29)**: Ra mắt hoàn chỉnh MindVault (Mini-App #4, `Alt+4`), tiếp nhận toàn bộ kho Bí Kíp & Ý Tưởng từ tab 8 của Monk, thêm cầu nối Thư Phòng Sách, Flashcard ôn tư duy, Markdown tương tác và bảo vệ ảnh đính kèm ở `desktop-server.mjs`.

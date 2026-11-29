@@ -33,6 +33,7 @@ import {
   generateTotpCode,
   parseBrowserPasswordsCsv,
   parseEncryptedVaultExportFile,
+  parseEnpassJson,
 } from '../services/vaultCrypto';
 
 function downloadFile(filename: string, content: string, mime: string) {
@@ -986,6 +987,29 @@ export const VaultImportExportModal: React.FC<{
     }
   };
 
+  const handlePickEnpassJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrMsg('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseEnpassJson(String(reader.result || ''));
+      if (!parsed || parsed.entries.length === 0) {
+        setErrMsg(
+          'Không đọc được danh sách tài khoản từ file Enpass JSON này (cần file JSON xuất từ Enpass chứa trường "items").'
+        );
+        return;
+      }
+      onMergeEntries(
+        parsed.entries,
+        `Enpass JSON (${parsed.entries.length} mục • ${parsed.folderCount} thư mục — HÃY XÓA VĨNH VIỄN FILE JSON GỐC SAU KHI KIỂM TRA XONG!)`
+      );
+      onClose();
+    };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = '';
+  };
+
   const handlePickBrowserCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1086,9 +1110,32 @@ export const VaultImportExportModal: React.FC<{
             )}
           </div>
 
-          {/* 3. Import Chrome / Edge / Bitwarden CSV */}
+          {/* 3. Import Enpass JSON */}
+          <div className="vlt-ie-section" style={{ borderColor: 'rgba(125, 191, 168, 0.4)' }}>
+            <h4>3. 🔑 Nhập trọn bộ từ Enpass (.json) — Giữ nguyên Thư mục, URL, 2FA &amp; Trường thêm</h4>
+            <p className="nv-muted-empty">
+              Chọn file JSON xuất từ ứng dụng <strong>Enpass</strong> (VD: <code>enpww.json</code>)
+              để nhập 1 chạm toàn bộ tài khoản, mật khẩu, thư mục phân loại, đường dẫn web và các
+              trường phụ (email phụ, SĐT, PIN...) vào két mã hóa <strong>AES-256-GCM</strong> ngay
+              trên RAM.
+            </p>
+            <div className="vlt-warn-inline">
+              <ShieldAlert size={14} />
+              <span>
+                <strong>Lưu ý bảo mật:</strong> File Enpass JSON chứa mật khẩu dạng chữ rõ — sau khi
+                nhập và kiểm tra đủ trong Két, hãy <strong>Shift + Delete</strong> xóa vĩnh viễn file
+                JSON gốc!
+              </span>
+            </div>
+            <label className="zen-btn zen-btn-seal" style={{ cursor: 'pointer', display: 'inline-flex', marginTop: 10 }}>
+              <Upload size={15} /> Chọn file Enpass JSON (.json) để nhập ngay
+              <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handlePickEnpassJson} />
+            </label>
+          </div>
+
+          {/* 4. Import Chrome / Edge / Bitwarden CSV */}
           <div className="vlt-ie-section">
-            <h4>3. 🌐 Di cư nhanh từ Chrome / Edge / Bitwarden (.csv)</h4>
+            <h4>4. 🌐 Di cư nhanh từ Chrome / Edge / Bitwarden (.csv)</h4>
             <p className="nv-muted-empty">
               Vào Chrome → <em>Trình quản lý mật khẩu → Cài đặt → Xuất mật khẩu (.csv)</em> rồi chọn
               file đó tại đây để đưa toàn bộ tài khoản vào Két mã hóa trong 1 giây.

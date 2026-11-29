@@ -12,7 +12,7 @@ Bản đồ tài liệu chuẩn của dự án:
 - **Đặc tả từng mini-app:**
   - `docs/specs/01-monk-mode.md` — Mini-App #1: Lên Núi (Monk Mode, `MONK`, `Alt+1`)
   - `docs/specs/02-huayu-hub.md` — Mini-App #2: Huáyǔ Hub Tiếng Trung (`CHINESE`, `Alt+2`)
-  - `docs/specs/03-finance-pro.md` — Mini-App #3: Sổ Tài Chính Cá Nhân (`FINANCE`, `Alt+3`)
+  - `docs/specs/03-utility-tools.md` — Mini-App #3: Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt+3`)
   - `docs/specs/04-mindvault-notes.md` — Mini-App #4: MindVault Ghi Chú, Nhật Ký & Tư Duy (`NOTES`, `Alt+4`)
   - `docs/specs/05-password-vault.md` — Mini-App #5: Két Mật Khẩu Zero-Knowledge (`VAULT`, `Alt+5`)
 
@@ -41,7 +41,7 @@ Bản đồ tài liệu chuẩn của dự án:
 ## 2. Quy Tắc An Toàn, Bảo Mật & Kiểm Thử Dự Án
 
 - **Zero-Knowledge cho Két Mật Khẩu (`VAULT`):** Tuyệt đối KHÔNG ghi mật khẩu rõ, username rõ hay Mật Khẩu Chủ xuống `data/len-nui-db.json`, `localStorage` hay file log. Mọi lưu trữ của `passwordVault` phải là vỏ mã hóa `AES-256-GCM`.
-- **Bảo vệ chống lộ Live Stream (`Stream Shield`):** Giữ nguyên cơ chế bảo vệ chống quay màn hình (`setContentProtection` / màn che đen dự phòng) cho 2 mini-app nhạy cảm `FINANCE` và `VAULT` (và mở rộng nếu sau này có thêm mini-app nhạy cảm mới).
+- **Bảo vệ chống lộ Live Stream (`Stream Shield`):** Giữ nguyên cơ chế bảo vệ chống quay màn hình (`setContentProtection` / màn che đen dự phòng) cho mini-app nhạy cảm `VAULT` (và mở rộng nếu sau này có thêm mini-app nhạy cảm mới).
 - **Bảo vệ ảnh đính kèm:** Khi thêm bất kỳ trường `imageUris` mới nào trong `MonkDatabaseSchema`, phải cập nhật đồng thời `extractEmbeddedProofsFromDb`, `collectReferencedProofNames` và `getDbRichnessScore` trong `scripts/desktop-server.mjs`.
 - **Kiểm thử bắt buộc sau khi sửa code:**
   - Chạy `npm run typecheck` và `npm run build` đảm bảo 0 lỗi.

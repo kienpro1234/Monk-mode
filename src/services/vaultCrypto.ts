@@ -758,3 +758,261 @@ export function parseBrowserPasswordsCsv(csvText: string): VaultEntry[] {
   }
   return entries;
 }
+
+/* =============================================================================
+   ENPASS JSON IMPORTER (FULL FOLDERS, MULTI-URL, TOTP 2FA & CUSTOM FIELDS)
+   ============================================================================= */
+
+function toMsTimestamp(rawTs: unknown, fallbackMs: number): number {
+  const n = Number(rawTs);
+  if (!Number.isFinite(n) || n <= 0) return fallbackMs;
+  return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+}
+
+function normalizeVaultTag(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, ' ');
+}
+
+export interface EnpassImportResult {
+  entries: VaultEntry[];
+  folderCount: number;
+  skippedTrashed: number;
+}
+
+export function parseEnpassJson(rawText: string): EnpassImportResult | null {
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : null;
+    if (!rawItems) return null;
+
+    // Build folder UUID -> title lookup (including parent folder hierarchy)
+    const folderMap = new Map<string, { title: string; parentUuid?: string }>();
+    const rawFolders = Array.isArray(parsed.folders) ? parsed.folders : [];
+    for (const f of rawFolders) {
+      if (f && typeof f.uuid === 'string' && typeof f.title === 'string' && f.title.trim()) {
+        folderMap.set(f.uuid, {
+          title: normalizeVaultTag(f.title),
+          parentUuid: typeof f.parent_uuid === 'string' && f.parent_uuid ? f.parent_uuid : undefined,
+        });
+      }
+    }
+
+    const resolveFolderTags = (folderIds: unknown): string[] => {
+      if (!Array.isArray(folderIds)) return [];
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const fid of folderIds) {
+        let cur = typeof fid === 'string' ? folderMap.get(fid) : undefined;
+        let guard = 0;
+        while (cur && guard < 5) {
+          const key = cur.title.toLowerCase();
+          if (cur.title && !seen.has(key)) {
+            seen.add(key);
+            out.push(cur.title);
+          }
+          cur = cur.parentUuid ? folderMap.get(cur.parentUuid) : undefined;
+          guard++;
+        }
+      }
+      return out;
+    };
+
+    const now = Date.now();
+    const entries: VaultEntry[] = [];
+    let skippedTrashed = 0;
+
+    for (let idx = 0; idx < rawItems.length; idx++) {
+      const it = rawItems[idx];
+      if (!it || typeof it !== 'object') continue;
+      if (it.trashed === 1 || it.trashed === true) {
+        skippedTrashed++;
+        continue;
+      }
+
+      const rawFields = Array.isArray(it.fields) ? [...it.fields] : [];
+      rawFields.sort((a, b) => (Number(a?.order) || 0) - (Number(b?.order) || 0));
+
+      let username = '';
+      let password = '';
+      let passwordUpdatedAt: number | undefined;
+      let totpSecret = '';
+      let cardHolder = '';
+      let cardNumber = '';
+      let cardExpiry = '';
+      let cardCvv = '';
+      let cardPin = '';
+      const urls: string[] = [];
+      const urlSet = new Set<string>();
+      const customFields: Array<{ id: string; label: string; value: string; hidden?: boolean }> = [];
+
+      const rawCat = String(it.category || '').toLowerCase();
+      let category: VaultItemCategory = 'LOGIN';
+      if (rawCat === 'creditcard' || rawCat === 'finance') category = 'CARD';
+      else if (rawCat === 'license' || rawCat === 'computer') category = 'API_KEY';
+      else if (rawCat === 'note' || rawCat === 'identity' || rawCat === 'misc') category = 'SECURE_NOTE';
+      else category = 'LOGIN';
+
+      // First pass: capture primary username/password/url/totp/card fields
+      const consumedFieldIndices = new Set<number>();
+
+      for (let fi = 0; fi < rawFields.length; fi++) {
+        const f = rawFields[fi];
+        if (!f || f.deleted === 1 || f.deleted === true) continue;
+        const fType = String(f.type || '').toLowerCase();
+        if (fType === 'section') continue;
+        const val = String(f.value ?? '').trim();
+        if (!val) continue;
+
+        if (fType === 'url') {
+          if (!urlSet.has(val.toLowerCase())) {
+            urlSet.add(val.toLowerCase());
+            urls.push(val);
+          }
+          consumedFieldIndices.add(fi);
+        } else if (fType === 'totp' && !totpSecret) {
+          totpSecret = val;
+          consumedFieldIndices.add(fi);
+        } else if (fType === 'username' && !username) {
+          username = val;
+          consumedFieldIndices.add(fi);
+        } else if (fType === 'password' && !password) {
+          password = val;
+          if (f.value_updated_at) {
+            passwordUpdatedAt = toMsTimestamp(f.value_updated_at, now);
+          }
+          consumedFieldIndices.add(fi);
+        } else if (category === 'CARD') {
+          const lblLower = String(f.label || '').toLowerCase();
+          if ((fType === 'ccnumber' || lblLower.includes('number')) && !cardNumber) {
+            cardNumber = val;
+            consumedFieldIndices.add(fi);
+          } else if ((fType === 'cccvc' || lblLower.includes('cvv') || lblLower.includes('cvc')) && !cardCvv) {
+            cardCvv = val;
+            consumedFieldIndices.add(fi);
+          } else if ((fType === 'ccexpiry' || lblLower.includes('expir')) && !cardExpiry) {
+            cardExpiry = val;
+            consumedFieldIndices.add(fi);
+          } else if ((fType === 'ccname' || lblLower.includes('holder')) && !cardHolder) {
+            cardHolder = val;
+            consumedFieldIndices.add(fi);
+          } else if (fType === 'pin' && !cardPin) {
+            cardPin = val;
+            consumedFieldIndices.add(fi);
+          }
+        }
+      }
+
+      // Fallback username from first email, then first phone, then subtitle
+      if (!username) {
+        const emailIdx = rawFields.findIndex(
+          (f, fi) =>
+            !consumedFieldIndices.has(fi) &&
+            f &&
+            !(f.deleted === 1 || f.deleted === true) &&
+            String(f.type || '').toLowerCase() === 'email' &&
+            String(f.value ?? '').trim()
+        );
+        if (emailIdx >= 0) {
+          username = String(rawFields[emailIdx].value).trim();
+          consumedFieldIndices.add(emailIdx);
+        } else {
+          const phoneIdx = rawFields.findIndex(
+            (f, fi) =>
+              !consumedFieldIndices.has(fi) &&
+              f &&
+              !(f.deleted === 1 || f.deleted === true) &&
+              String(f.type || '').toLowerCase() === 'phone' &&
+              String(f.value ?? '').trim()
+          );
+          if (phoneIdx >= 0) {
+            username = String(rawFields[phoneIdx].value).trim();
+            consumedFieldIndices.add(phoneIdx);
+          } else if (typeof it.subtitle === 'string' && it.subtitle.trim()) {
+            username = it.subtitle.trim();
+          }
+        }
+      }
+
+      // If an Enpass misc/identity item actually stores a login password + username/url, promote to LOGIN for autofill!
+      if (category === 'SECURE_NOTE' && password && (username || urls.length > 0)) {
+        category = 'LOGIN';
+      }
+
+      // Second pass: preserve ALL remaining non-empty fields in customFields so ZERO data is ever lost!
+      for (let fi = 0; fi < rawFields.length; fi++) {
+        if (consumedFieldIndices.has(fi)) continue;
+        const f = rawFields[fi];
+        if (!f || f.deleted === 1 || f.deleted === true) continue;
+        const fType = String(f.type || '').toLowerCase();
+        if (fType === 'section') continue;
+        const val = String(f.value ?? '').trim();
+        if (!val) continue;
+        // Skip exact duplicate of primary username
+        if (val === username && (fType === 'email' || fType === 'username' || fType === 'phone')) {
+          continue;
+        }
+        const label = String(f.label || f.type || 'Trường thêm').trim();
+        const isHidden =
+          f.sensitive === 1 ||
+          f.sensitive === true ||
+          fType === 'password' ||
+          fType === 'pin' ||
+          fType === 'totp';
+        customFields.push({
+          id: `ep-cf-${f.uid ?? fi}`,
+          label,
+          value: val,
+          hidden: isHidden,
+        });
+      }
+
+      const folderTags = resolveFolderTags(it.folders);
+      const tags = folderTags.length > 0 ? folderTags : ['Enpass'];
+      const createdAt = toMsTimestamp(it.createdAt, now);
+      const updatedAt = toMsTimestamp(it.updated_at ?? it.field_updated_at, createdAt);
+      const title =
+        String(it.title || '').trim() ||
+        (urls[0] ? extractHostnameFromUrl(urls[0]) : '') ||
+        username ||
+        `Tài khoản Enpass #${idx + 1}`;
+      const noteText = typeof it.note === 'string' && it.note.trim() ? it.note.trim() : undefined;
+
+      entries.push({
+        id:
+          typeof it.uuid === 'string' && it.uuid.trim()
+            ? `vlt-enpass-${it.uuid.trim()}`
+            : `vlt-enpass-${now}-${idx}`,
+        category,
+        title,
+        username: username || undefined,
+        password: password || undefined,
+        urls: urls.length > 0 ? urls : undefined,
+        totpSecret: totpSecret || undefined,
+        cardHolder: cardHolder || undefined,
+        cardNumber: cardNumber || undefined,
+        cardExpiry: cardExpiry || undefined,
+        cardCvv: cardCvv || undefined,
+        cardPin: cardPin || undefined,
+        notes: noteText,
+        customFields: customFields.length > 0 ? customFields : undefined,
+        tags,
+        isFavorite: it.favorite === 1 || it.favorite === true,
+        passwordUpdatedAt: passwordUpdatedAt || updatedAt,
+        createdAt,
+        updatedAt,
+      });
+    }
+
+    return {
+      entries,
+      folderCount: folderMap.size,
+      skippedTrashed,
+    };
+  } catch {
+    return null;
+  }
+}

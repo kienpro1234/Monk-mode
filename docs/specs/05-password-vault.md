@@ -1,6 +1,6 @@
 # 🔐 ĐẶC TẢ MINI-APP #5: KÉT MẬT KHẨU ZERO-KNOWLEDGE (PASSWORD VAULT)
 
-> **Mã Mini-App:** `VAULT` | **Phím tắt:** `Alt + 5` | **Phiên bản:** `v2.3.1`  
+> **Mã Mini-App:** `VAULT` | **Phím tắt:** `Alt + 5` | **Phiên bản:** `v2.4.0`  
 > **Cập nhật lần cuối:** `2026-11-29`  
 > **Dữ liệu chính (`MonkDatabaseSchema`):** `passwordVault` (`EncryptedPasswordVaultEnvelope` — CHỈ lưu bản mã hóa `AES-256-GCM`, tuyệt đối không lưu chữ rõ)  
 > **File nguồn chính:** `src/views/PasswordVaultView.tsx`, `src/components/VaultModals.tsx`, `src/services/vaultCrypto.ts`, `scripts/desktop-server.mjs` (`/api/vault-bridge/*`), `extensions/len-nui-autofill/*`
@@ -35,11 +35,12 @@ Trình quản lý toàn bộ tài khoản, mật khẩu, thẻ ngân hàng, API 
    - Bảo mật cầu nối (`/api/vault-bridge/*`): chỉ lắng nghe `127.0.0.1`, chặn HTTP 403 mọi website ngoài, chặn Extension lạ bằng `crypto.timingSafeEqual`, khớp tên miền chống giả mạo (`evil-google.com`, `.com.vn`), chỉ giữ phiên trên RAM và tự hủy ngay khi khóa két hoặc hết TTL.
    - **Cách 2 — Tự Gõ Trực Tiếp (Auto-Type kiểu KeePassXC)**: Dùng được cho Firefox, Zalo, Discord, Steam... bằng cách truyền ký tự qua đường ống `stdin` tới PowerShell (không lộ command line, không đụng Clipboard).
 3. **Kiểm Toán Bảo Mật (`AUDIT`)**: Chấm điểm an toàn 0–100, liệt kê mật khẩu yếu, nhóm tài khoản dùng trùng mật khẩu, mật khẩu cũ >180 ngày và tỷ lệ bật 2FA.
-4. **An Ninh & Sao Lưu (`SECURITY`)**: Cấu hình tự khóa, xóa Clipboard, đổi Mật Khẩu Chủ / cài Key File `.lnkey`, **xuất/nhập file mã hóa `.lnvault`** mang sang máy khác và **nhập nhanh CSV từ Chrome / Edge / Brave / Bitwarden**.
+4. **An Ninh & Sao Lưu (`SECURITY`)**: Cấu hình tự khóa, xóa Clipboard, đổi Mật Khẩu Chủ / cài Key File `.lnkey`, **xuất/nhập file mã hóa `.lnvault`** mang sang máy khác, **nhập 1 chạm Enpass JSON** (giữ nguyên thư mục, URL, 2FA TOTP & trường phụ) và **nhập nhanh CSV từ Chrome / Edge / Brave / Bitwarden**.
 
 ---
 
 ## 4. Lịch Sử Phiên Bản Mini-App
+- **`v2.4.0` (2026-11-29)**: Thêm trình nhập 1 chạm **Enpass JSON** (`parseEnpassJson`) bảo toàn 100% thư mục, đa URL, TOTP 2FA và trường tùy chỉnh; bổ sung thanh lọc thư mục/nhãn và hiển thị Copy nhanh trường tùy chỉnh trên thẻ tài khoản.
 - **`v2.3.1` (2026-11-29)**: Bật mặc định Stream Shield 24/7 trên Electron Native, vá lỗi bỏ sót Discord/OBS chạy khay, tự động nâng cấp máy chủ nền cũ sang Electron Native và thêm cảnh báo rõ nếu đang mở trên Chrome cũ.
 - **`v2.3.0` (2026-11-29)**: Tích hợp **Stream Shield** cấp nhân Windows (`WDA_EXCLUDEFROMCAPTURE`) giúp OBS/Discord/Meet/Zoom thấy đen thui khi mở Két, hỗ trợ chụp ảnh chủ động xuyên khiên (`Ctrl + Shift + S`).
 - **`v2.2.0` (2026-11-29)**: Ra mắt Két Mật Khẩu Zero-Knowledge (`Alt+5`),Extension Manifest V3 Chrome/Edge, Cầu nối Vault Bridge 256-bit, Auto-Type qua stdin, TOTP 2FA RFC 6238, Lò rèn mật khẩu, Kiểm toán bảo mật và Xuất/Nhập `.lnvault` + CSV.

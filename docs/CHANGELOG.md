@@ -4,6 +4,58 @@
 
 ---
 
+## [v2.6.0] — 2026-11-29 — Trọn Bộ 10 Tiện Ích Đa Năng (3 Nhóm Đầy Đủ) & Tỷ Giá Spot Thời Gian Thực Chuẩn Ngày/Giờ
+### 🐛 Sửa lỗi (Fixed)
+- **Trạm Tiện Ích (`TOOLS`) — Chuẩn hóa ngày giờ & giá trị tỷ giá Currency Pro** (`src/services/currencyEngine.ts`, `src/components/CurrencyConverterTool.tsx`):
+  - Chuyển nguồn tỷ giá chính sang kết hợp song song **Coinbase Real-Time Spot FX** (cập nhật theo từng phút, chính xác sát tỷ giá thị trường & Vietcombank trung bình) + **Open ExchangeRate-API** (đủ 166 tiền tệ pháp định), khắc phục hoàn toàn tình trạng nguồn cũ bị chậm 1 ngày (`28/11` thay vì `29/11`) và lệch ~100đ trên `USD/VND`.
+  - Hiển thị trực tiếp giờ:phút:giây & ngày thực địa phương (`HH:mm:ss • DD/MM/YYYY`), tự làm mới mỗi 5 phút khi đang mở và ghim điểm cuối biểu đồ vào đúng ngày & tỷ giá thực hôm nay.
+
+### ✨ Thêm mới (Added)
+- **Hoàn thiện trọn bộ 9 tiện ích mở rộng (nâng tổng lên 10 công cụ trong 🧰 Trạm Tiện Ích `Alt + 3`)** với thanh điều hướng bên trái phân 3 nhóm khoa học + tích hợp nhảy nhanh trong `Ctrl + K` (`QuickCommandPalette.tsx`):
+  - **🔋 Nhóm 1 — Đời sống & Tính toán:**
+    1. **📏 Quy Đổi Đơn Vị & Đồng Hồ Thế Giới** (`src/components/tools/UnitClockTool.tsx`): 7 nhóm đơn vị (độ dài, cân nặng/vàng VN, diện tích/sào mẫu VN, nhiệt độ, tốc độ, dung lượng & Mbps/MB/s, thể tích) + đồng hồ sống 10 thành phố thế giới kèm thanh trượt mô phỏng múi giờ theo giờ Việt Nam.
+    2. **📅 Lịch Âm–Dương Việt Nam & Đếm Ngược** (`src/services/vietLunarCalendar.ts`, `src/components/tools/LunarDateTool.tsx`): thuật toán thiên văn UTC+7 chuẩn xác (Dương ↔ Âm, tháng nhuận, Can Chi, Con Giáp, lễ Tết), tính khoảng cách/cộng trừ ngày, và danh sách đếm ngược tự lưu (có sẵn mốc Tết Nguyên Đán tiếp theo).
+    3. **🧮 Bộ Tính Nhanh Đời Sống** (`src/components/tools/SmartCalcTool.tsx`): Quy đổi lương **Gross ↔ Net Việt Nam** (BHXH/BHYT/BHTN + 7 bậc thuế TNCN + chọn mức giảm trừ 2025/2026), **Chia Bill nhóm** (chia đều hoặc ai ăn gì tính nấy + copy gửi Zalo), **Lãi kép** kèm biểu đồ cột SVG, và **Giảm giá chồng / So sánh Trả góp 0% vs có lãi**.
+  - **🧠 Nhóm 2 — Năng suất & Sức khỏe:**
+    4. **🎧 Bàn Trộn Âm Thanh Tập Trung 100% Offline** (`src/utils/ambientAudioEngine.ts`, `src/components/tools/AmbientMixerTool.tsx`): tổng hợp Web Audio API 8 kênh độc lập (Mưa, Sấm, Sóng biển, Lửa trại, Gió rừng, Cà phê, Brown Noise, Sóng Alpha 10Hz), 5 Preset 1 chạm, hẹn giờ tự tắt, **phát liên tục xuyên suốt kể cả khi chuyển sang Monk Mode / Huáyǔ Hub / MindVault**.
+    5. **😴 Chu Kỳ Giấc Ngủ 90 Phút, Nhịp Thở & Sức Khỏe** (`src/components/tools/SleepBreathHealthTool.tsx`): tính giờ ngủ/dậy tỉnh táo theo chu kỳ 90p, vòng tròn dẫn thở **Box 4-4-4-4 / 4-7-8 / 4-2-6 / Nghỉ mắt 20-20-20** có chuông pha, và tính **BMI (WHO Châu Á) / BMR / TDEE / Lượng nước**.
+    6. **📋 Sổ Nháp Tạm, Đếm Chữ & So Sánh Diff** (`src/components/tools/ScratchpadTextTool.tsx`): đa tab nháp tự lưu DB, đếm từ Việt/Anh & chữ Hán, 10 nút dọn định dạng/lọc trùng/sắp xếp/Undo và công cụ so sánh 2 đoạn văn bản LCS Diff từng dòng.
+  - **⚡ Nhóm 3 — Công việc, Nội dung & Tiếng Trung:**
+    7. **🖼️ Tạo Mã QR / VietQR & Nén/Đổi Đuôi Ảnh Offline** (`src/services/qrCodeEngine.ts`, `src/components/tools/QrImageLabTool.tsx`): bộ mã hóa QR ISO/IEC 18004 + **VietQR chuẩn NAPAS 247 (CRC-16/CCITT-FALSE)** cho 20 ngân hàng VN, Wi-Fi, Link, vCard (tải/copy PNG offline) + nén & đổi đuôi **WebP / JPEG / PNG** + Resize ảnh 100% cục bộ hỗ trợ `Ctrl + V`.
+    8. **🇨🇳 Tiện Ích Chữ Hán Nhanh** (`src/services/chineseQuickEngine.ts`, `src/components/tools/ChineseQuickTool.tsx`): chuyển **Giản thể ↔ Phồn thể**, đếm tổng & tần suất chữ Hán, tách câu kèm **đọc phát âm `zh-CN` chỉnh tốc độ**, và sổ lưu từ vựng chưa biết xuất **TSV Anki/Excel**.
+    9. **🎲 Vòng Quay Quyết Định** (`src/components/tools/DecisionWheelTool.tsx`): vòng quay SVG giảm tốc mượt có âm thanh gõ mõ, 4 bộ mẫu nhanh, tùy chọn loại mục đã trúng, cộng thêm Tung đồng xu & Bốc số ngẫu nhiên.
+
+---
+
+## [v2.5.0] — 2026-11-29 — Trạm Tiện Ích Đa Năng (Currency Pro Live + Biểu Đồ) & Nâng Cấp Modal Viết MindVault
+### ✨ Thêm mới (Added)
+- **Mini-App #3 mới: 🧰 Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt + 3`)** thay thế mini-app Tài Chính cũ (`src/views/ToolsAppView.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/CurrencyFlags.tsx`, `src/services/currencyEngine.ts`):
+  - **Tiện ích #1 — 💱 Chuyển Đổi Tiền Tệ (Currency Pro)** thiết kế theo phong cách dark-mode tối giản:
+    - Chế độ **`Convert`**: Danh sách 65+ tiền tệ thế giới + Crypto/Vàng (`USD`, `VND`, `CNY`, `EUR`, `GBP`, `JPY`, `KRW`, `AUD`, `CAD`, `CHF`, `INR`, `BTC`, `XAU`...) kèm quốc kỳ tròn SVG sắc nét hoạt động 100% offline, ô xanh lá sáng cho đồng tiền gốc đang gõ, nhập trực tiếp phép tính (`+`, `-`, `*`, `/`), bàn phím máy tính nhanh gập mở, nút `+` thêm/bớt tiền tệ, sắp xếp thứ tự, copy 1 chạm, định dạng số `1.234,56` ↔ `1,234.56` và chế độ **Song Song Desktop (Convert + Chart)**.
+    - Chế độ **`Chart`**: Biểu đồ vùng lịch sử tỷ giá thực cho 7 khung thời gian **`1D` | `1W` | `1M` | `3M` | `6M` | `1Y` | `2Y`**, tự đổi màu đỏ/xanh theo xu hướng kèm `%` biến động, rê chuột xem chính xác tỷ giá từng ngày, thống kê Cao/Thấp/Trung bình, đảo cặp 1 chạm (`⇅`) và **mở khóa miễn phí 100% mọi cặp tiền tệ** (không giới hạn Currency+, không quảng cáo).
+    - Đồng bộ tỷ giá live đa nguồn (`jsDelivr Currency API` / `Pages Mirror` / `Open ER-API`) có lưu cache offline vào `data/len-nui-db.json` & `localStorage`; thanh điều hướng Super App hiển thị tỷ giá nhanh `1$ ≈ ...k₫`.
+
+### 🔧 Cải tiến (Changed)
+- **MindVault (`NOTES`, `Alt + 4`) — Mở rộng toàn bộ Hộp Thoại Viết** (`src/components/NotesModals.tsx`, `src/styles/shanshui.css`):
+  - Vá triệt để lỗi `.zen-modal-card` kẹp `max-width: 780px` và lỗi các ô nhập liệu / khung Markdown `.zen-input` bị thu hẹp thành dải nhỏ.
+  - Nâng cấp 3 hộp thoại viết **Nhật Ký**, **Kho Tư Duy** và **Mẹo/Bí Kíp** lên không gian ngang rộng rãi (`1320px`) theo bố cục **2 cột desktop** thân thiện (cột trái rộng viết nội dung + Markdown song song kèm đếm từ/ký tự; cột phải gọn cho ngày, tâm trạng, năng lượng, thẻ `#tags` và ảnh đính kèm), đồng thời nới rộng hộp thoại **Flashcard** (`920px`) và **Nhập Trích Dẫn Sách** (`880px`).
+- Cập nhật `QuickCommandPalette.tsx` (`Ctrl + K`), `App.tsx`, `desktopBridge.ts`, `defaultData.ts` và thu gọn phạm vi bảo vệ `Stream Shield` về riêng **Két Mật Khẩu (`VAULT`)**.
+
+### 🗑️ Gỡ bỏ (Removed)
+- Gỡ bỏ mini-app **Sổ Tài Chính Cá Nhân (`FINANCE`)** theo yêu cầu (`src/views/FinanceAppView.tsx`, `src/components/FinanceModals.tsx`, `src/components/FinanceCharts.tsx`, `src/services/financeEngine.ts`, `docs/specs/03-finance-pro.md`); trường `financeHub` cũ vẫn được giữ thụ động trong schema JSON để tương thích ngược an toàn với tệp dữ liệu cũ.
+
+---
+
+## [v2.4.0] — 2026-11-29 — Nhập Trọn Bộ Enpass JSON, Bộ Lọc Thư Mục & Hiển Thị Trường Tùy Chỉnh (Két Mật Khẩu)
+### ✨ Thêm mới (Added)
+- **Két Mật Khẩu (`VAULT`) — Trình nhập Enpass JSON (`parseEnpassJson`)** trong `src/services/vaultCrypto.ts`, `src/components/VaultModals.tsx` và `src/views/PasswordVaultView.tsx`:
+  - Hỗ trợ nhập 1 chạm file JSON xuất từ **Enpass** (cả ngay tại màn hình Khởi tạo Két lần đầu lẫn trong hộp thoại **Xuất / Nhập .lnvault** khi đã mở khóa).
+  - Tự động giải mã & giữ nguyên toàn bộ **thư mục Enpass** (kể cả cây thư mục cha–con) thành nhãn `#tag`, giữ đủ nhiều URL (để Extension tự điền Chrome/Edge), mã 2FA TOTP, lịch sử ngày cập nhật mật khẩu và bảo toàn 100% các **trường phụ** (email phụ, SĐT, PIN, trường nhạy cảm) trong `customFields`.
+  - Chống trùng lặp khi nhập lại nhờ ID định danh theo `uuid` gốc của Enpass.
+- **Thanh lọc theo Thư mục / Nhãn (`vlt-folder-bar`)** & **hiển thị trực tiếp các trường tùy chỉnh (`customFields`)** có nút Copy 1 chạm ngay trên từng thẻ tài khoản trong Két Mật Khẩu.
+
+---
+
 ## [v2.3.1] — 2026-11-29 — Vá Lỗi Stream Shield Trên Discord/OBS & Tự Nâng Cấp Máy Chủ Nền
 ### 🐛 Sửa lỗi (Fixed)
 - **Tài Chính (`FINANCE`) & Két Mật Khẩu (`VAULT`) — Stream Shield** (`scripts/desktop-server.mjs`, `src/App.tsx`):

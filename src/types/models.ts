@@ -550,7 +550,79 @@ export interface BookEntity {
   updatedAt: number;
 }
 
-export type SuperAppId = 'MONK' | 'CHINESE' | 'FINANCE' | 'NOTES' | 'VAULT';
+export type SuperAppId = 'MONK' | 'CHINESE' | 'TOOLS' | 'NOTES' | 'VAULT';
+
+export type CurrencyChartRange = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '2Y';
+
+export type CurrencyNumberStyle = 'EU_VN' | 'US';
+
+export interface CurrencyToolState {
+  watchlist: string[];
+  activeCurrency: string;
+  baseAmountInput: string;
+  chartBase: string;
+  chartQuote: string;
+  chartRange: CurrencyChartRange;
+  numberStyle: CurrencyNumberStyle;
+  splitDesktopMode?: boolean;
+  cachedRatesUsd?: Record<string, number>;
+  cachedRatesDate?: string;
+  cachedRatesUpdatedAt?: number;
+  cachedRatesSource?: string;
+}
+
+export type UtilityToolId =
+  | 'CURRENCY'
+  | 'UNIT_CLOCK'
+  | 'LUNAR_DATE'
+  | 'SMART_CALC'
+  | 'AMBIENT'
+  | 'WELLNESS'
+  | 'SCRATCHPAD'
+  | 'QR_IMAGE'
+  | 'CHINESE_TOOLS'
+  | 'WHEEL';
+
+export interface UtilityCountdownItem {
+  id: string;
+  title: string;
+  targetDate: string; // YYYY-MM-DD
+  icon: string;
+  color: string;
+  note?: string;
+}
+
+export interface UtilityScratchpadTab {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt: number;
+}
+
+export interface UtilityChineseVocabItem {
+  id: string;
+  hanzi: string;
+  pinyin?: string;
+  meaning?: string;
+  createdAt: number;
+}
+
+export interface UtilityWheelPreset {
+  id: string;
+  title: string;
+  options: string[];
+}
+
+export interface ToolsHubData {
+  activeToolId: UtilityToolId;
+  currency: CurrencyToolState;
+  countdowns?: UtilityCountdownItem[];
+  scratchpads?: UtilityScratchpadTab[];
+  activeScratchpadId?: string;
+  chineseVocabNotes?: UtilityChineseVocabItem[];
+  wheelOptions?: string[];
+  wheelPresets?: UtilityWheelPreset[];
+}
 
 export type VaultItemCategory = 'LOGIN' | 'CARD' | 'API_KEY' | 'SECURE_NOTE';
 
@@ -870,7 +942,8 @@ export interface MonkDatabaseSchema {
   readingDailyGoalPages?: number;
   readingDailyGoalMins?: number;
   huayuHub?: HuayuHubData;
-  financeHub?: FinanceHubData;
+  toolsHub?: ToolsHubData;
+  financeHub?: unknown; // Legacy preserved passively for backward compatibility
   notesHub?: NotesHubData;
   passwordVault?: EncryptedPasswordVaultEnvelope | null;
 }

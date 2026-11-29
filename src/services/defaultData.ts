@@ -1,6 +1,6 @@
 import { MonkDatabaseSchema, OptimizationNoteEntity } from '../types/models';
 import { getTodayDateStr } from './mountainLaws';
-import { createDefaultFinanceHubData } from './financeEngine';
+import { createDefaultToolsHubData } from './currencyEngine';
 import { createDefaultNotesHubData } from './notesEngine';
 
 export { getTodayDateStr };
@@ -116,7 +116,7 @@ export function createInitialDatabase(includeDefaultRitualFrames: boolean = true
       customResources: [],
       themeMode: 'dark',
     },
-    financeHub: createDefaultFinanceHubData(now),
+    toolsHub: createDefaultToolsHubData(),
     notesHub: createDefaultNotesHubData(),
     passwordVault: null,
   };

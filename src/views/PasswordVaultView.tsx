@@ -43,6 +43,7 @@ import {
   extractHostnameFromUrl,
   generateKeyFileContent,
   parseEncryptedVaultExportFile,
+  parseEnpassJson,
 } from '../services/vaultCrypto';
 import {
   VaultChangeMasterModal,
@@ -95,6 +96,8 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
   const [setupUseKeyFile, setSetupUseKeyFile] = useState(false);
   const [setupKeyFileText, setSetupKeyFileText] = useState<string | null>(null);
   const [setupKeyFileHint, setSetupKeyFileHint] = useState('');
+  const [setupInitialEnpassEntries, setSetupInitialEnpassEntries] = useState<VaultEntry[]>([]);
+  const [setupEnpassFileLabel, setSetupEnpassFileLabel] = useState('');
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupErr, setSetupErr] = useState('');
 
@@ -113,6 +116,7 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
   const [subTab, setSubTab] = useState<VaultSubTab>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [catFilter, setCatFilter] = useState<'ALL' | 'FAV' | VaultItemCategory>('ALL');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [clipboardSecsLeft, setClipboardSecsLeft] = useState<number>(0);
   const clipboardTimerRef = useRef<number | null>(null);
@@ -378,6 +382,7 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
         masterPassword: setupPw1,
         keyFileText: setupUseKeyFile ? setupKeyFileText : null,
         keyFileHint: setupUseKeyFile ? setupKeyFileHint : undefined,
+        initialEntries: setupInitialEnpassEntries.length > 0 ? setupInitialEnpassEntries : [],
         autoLockMins: 5,
         clipboardClearSecs: 25,
         browserBridgeEnabled: true,
@@ -388,12 +393,16 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
       setSetupPw1('');
       setSetupPw2('');
       setSetupKeyFileText(null);
+      setSetupInitialEnpassEntries([]);
+      setSetupEnpassFileLabel('');
       onSaveEnvelope(createdEnv);
       onPlayWoodblockStamp();
       void syncToBrowserBridge(payload.entries, createdEnv);
       onShowMessage(
         '🔐 ĐÃ KHỞI TẠO KÉT MẬT KHẨU ZERO-KNOWLEDGE!',
-        'Két của bạn được bảo vệ bằng AES-256-GCM + PBKDF2 600.000 vòng. Hãy ghi nhớ kỹ Mật Khẩu Chủ!',
+        payload.entries.length > 0
+          ? `Đã mã hóa an toàn ${payload.entries.length} mục từ Enpass bằng AES-256-GCM + PBKDF2 600.000 vòng! Hãy xóa file JSON gốc sau khi kiểm tra xong.`
+          : 'Két của bạn được bảo vệ bằng AES-256-GCM + PBKDF2 600.000 vòng. Hãy ghi nhớ kỹ Mật Khẩu Chủ!',
         'seal'
       );
     } catch (ex) {
@@ -575,14 +584,30 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
 
   const auditReport = useMemo(() => computeVaultSecurityAudit(entries), [entries]);
 
+  const allVaultTags = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of entries) {
+      for (const t of e.tags || []) {
+        const clean = String(t || '').trim();
+        if (!clean) continue;
+        map.set(clean, (map.get(clean) || 0) + 1);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }, [entries]);
+
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...entries]
       .filter((e) => {
         if (catFilter === 'FAV' && !e.isFavorite) return false;
         if (catFilter !== 'ALL' && catFilter !== 'FAV' && e.category !== catFilter) return false;
+        if (tagFilter && !(e.tags || []).includes(tagFilter)) return false;
         if (q) {
-          const hay = `${e.title} ${e.username || ''} ${(e.urls || []).join(' ')} ${(e.tags || []).join(' ')} ${e.notes || ''}`.toLowerCase();
+          const cfText = (e.customFields || []).map((c) => `${c.label} ${c.value}`).join(' ');
+          const hay = `${e.title} ${e.username || ''} ${(e.urls || []).join(' ')} ${(e.tags || []).join(' ')} ${e.notes || ''} ${cfText}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -591,7 +616,7 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
         if (Boolean(a.isFavorite) !== Boolean(b.isFavorite)) return a.isFavorite ? -1 : 1;
         return b.updatedAt - a.updatedAt;
       });
-  }, [entries, catFilter, searchQuery]);
+  }, [entries, catFilter, tagFilter, searchQuery]);
 
   /* =========================================================================
      RENDER 1: FIRST-TIME VAULT SETUP SCREEN
@@ -690,6 +715,49 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
                           ✓ Đã tạo: {setupKeyFileHint}
                         </span>
                       )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="vlt-keyfile-box" style={{ borderColor: 'rgba(125, 191, 168, 0.35)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <strong style={{ fontSize: 13, color: '#a8d8c6' }}>
+                        🔑 Chuyển dữ liệu từ Enpass ngay khi tạo két (Tùy chọn)
+                      </strong>
+                      <p className="nv-muted-empty" style={{ marginTop: 3 }}>
+                        Chọn file Enpass JSON (VD: <code>enpww.json</code>) để mã hóa thẳng toàn bộ tài khoản &amp; thư mục vào két mới!
+                      </p>
+                    </div>
+                    <label className="zen-btn zen-btn-outline" style={{ cursor: 'pointer', fontSize: 12.5, padding: '7px 12px' }}>
+                      <Upload size={14} /> Chọn file Enpass JSON
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        style={{ display: 'none' }}
+                        onChange={(ev) => {
+                          const f = ev.target.files?.[0];
+                          if (!f) return;
+                          const r = new FileReader();
+                          r.onload = () => {
+                            const res = parseEnpassJson(String(r.result || ''));
+                            if (!res || res.entries.length === 0) {
+                              setSetupErr('File đã chọn không đúng định dạng Enpass JSON.');
+                              return;
+                            }
+                            setSetupErr('');
+                            setSetupInitialEnpassEntries(res.entries);
+                            setSetupEnpassFileLabel(`${f.name} (${res.entries.length} mục • ${res.folderCount} thư mục)`);
+                          };
+                          r.readAsText(f, 'utf-8');
+                          ev.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {setupEnpassFileLabel && (
+                    <div className="vlt-ok-banner" style={{ marginTop: 8, padding: '7px 11px', fontSize: 12.5 }}>
+                      ✓ Đã sẵn sàng nhập: <strong>{setupEnpassFileLabel}</strong> — đặt Mật Khẩu Chủ ở trên rồi bấm Tạo Két!
                     </div>
                   )}
                 </div>
@@ -1026,13 +1094,38 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
             </div>
           </div>
 
+          {allVaultTags.length > 0 && (
+            <div className="vlt-folder-bar">
+              <span className="nv-muted-tiny" style={{ fontWeight: 700 }}>
+                📁 Thư mục / Nhãn:
+              </span>
+              <button
+                type="button"
+                className={`nv-tag-chip ${tagFilter === null ? 'active' : ''}`}
+                onClick={() => setTagFilter(null)}
+              >
+                Tất cả
+              </button>
+              {allVaultTags.map((t) => (
+                <button
+                  key={t.tag}
+                  type="button"
+                  className={`nv-tag-chip ${tagFilter === t.tag ? 'active' : ''}`}
+                  onClick={() => setTagFilter(tagFilter === t.tag ? null : t.tag)}
+                >
+                  #{t.tag} <small>({t.count})</small>
+                </button>
+              ))}
+            </div>
+          )}
+
           {filteredEntries.length === 0 ? (
             <div className="zen-card nv-empty-state">
               <span style={{ fontSize: 38 }}>🔐</span>
               <h4>{entries.length === 0 ? 'Két của bạn đang trống và sẵn sàng!' : 'Không tìm thấy tài khoản nào khớp bộ lọc'}</h4>
               <p>
                 Thêm tài khoản Google, Facebook, GitHub, Ngân hàng... hoặc bấm{' '}
-                <strong>Nhập từ Chrome / Edge CSV</strong> để chuyển toàn bộ mật khẩu vào két mã hóa trong 1 giây!
+                <strong>Nhập từ Enpass JSON / Chrome CSV</strong> để chuyển toàn bộ mật khẩu vào két mã hóa trong 1 giây!
               </p>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
                 <button
@@ -1050,7 +1143,7 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
                   className="zen-btn zen-btn-outline"
                   onClick={() => setImportExportOpen(true)}
                 >
-                  <Upload size={15} /> Nhập nhanh từ Chrome / Edge / .lnvault
+                  <Upload size={15} /> Nhập nhanh từ Enpass JSON / Chrome / .lnvault
                 </button>
               </div>
             </div>
@@ -1146,6 +1239,48 @@ export const PasswordVaultView: React.FC<PasswordVaultViewProps> = React.memo(({
                           secret={entry.totpSecret}
                           onCopyCode={(code) => handleCopySecret(code, 'mã 2FA 6 số')}
                         />
+                      </div>
+                    )}
+
+                    {entry.customFields && entry.customFields.length > 0 && (
+                      <div className="vlt-custom-fields-box">
+                        {entry.customFields.slice(0, isRev ? entry.customFields.length : 3).map((cf) => (
+                          <div key={cf.id} className="vlt-cf-line">
+                            <span className="vlt-cf-label">{cf.label}:</span>
+                            <code className="vlt-cf-val">
+                              {cf.hidden && !isRev ? '••••••••' : cf.value}
+                            </code>
+                            <button
+                              type="button"
+                              className="nv-icon-btn"
+                              style={{ width: 22, height: 22 }}
+                              title={`Copy ${cf.label}`}
+                              onClick={() => handleCopySecret(cf.value, cf.label)}
+                            >
+                              <Copy size={11} />
+                            </button>
+                          </div>
+                        ))}
+                        {!isRev && entry.customFields.length > 3 && (
+                          <span className="nv-muted-tiny">
+                            +{entry.customFields.length - 3} trường thêm (bấm 👁 hoặc Sửa để xem hết)
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {entry.tags && entry.tags.length > 0 && (
+                      <div className="nv-tag-row">
+                        {entry.tags.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            className={`nv-tag-chip ${tagFilter === t ? 'active' : ''}`}
+                            onClick={() => setTagFilter(tagFilter === t ? null : t)}
+                          >
+                            #{t}
+                          </button>
+                        ))}
                       </div>
                     )}
 

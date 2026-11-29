@@ -1,6 +1,6 @@
 import { MonkDatabaseSchema } from '../types/models';
 import { createDefaultOptimizationNotes, createInitialDatabase } from './defaultData';
-import { normalizeFinanceHubData } from './financeEngine';
+import { normalizeToolsHubData } from './currencyEngine';
 import { normalizeNotesHubData } from './notesEngine';
 
 export interface RunningOSApp {
@@ -301,7 +301,8 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
             customResources: [],
             themeMode: 'dark',
           },
-    financeHub: normalizeFinanceHubData(raw.financeHub),
+    toolsHub: normalizeToolsHubData(raw.toolsHub),
+    financeHub: raw.financeHub,
     notesHub: normalizeNotesHubData(raw.notesHub),
     passwordVault:
       raw.passwordVault &&
@@ -1171,7 +1172,7 @@ export const desktopBridge = {
   },
 
   /* =========================================================================
-     STREAM & SCREEN-RECORDING PRIVACY SHIELD (FINANCE + PASSWORD VAULT)
+     STREAM & SCREEN-RECORDING PRIVACY SHIELD (PASSWORD VAULT)
      ========================================================================= */
 
   isNativeStreamShieldSupported(): boolean {

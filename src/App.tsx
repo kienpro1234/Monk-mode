@@ -32,7 +32,7 @@ import {
   Sun,
   Swords,
   Trophy,
-  Wallet,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import {
@@ -45,7 +45,6 @@ import {
   DailyStrikeTodoEntity,
   DailyWorkShiftRecord,
   EncryptedPasswordVaultEnvelope,
-  FinanceHubData,
   FocusSessionLogEntity,
   HuayuHubData,
   HuayuResourceItem,
@@ -65,6 +64,7 @@ import {
   TaskModificationLog,
   TimeAuditConfig,
   TodoActivityType,
+  ToolsHubData,
   ViolationRootCause,
   WorkShiftMode,
   ZoomedPhotoPayload,
@@ -144,14 +144,13 @@ import { FocusChamberView } from './views/FocusChamberView';
 import { GoalInnerView, InnerGoalTab } from './views/GoalInnerView';
 import { AppModals } from './views/AppModals';
 import { HuayuHubView } from './views/HuayuHubView';
-import { FinanceAppView } from './views/FinanceAppView';
+import { ToolsAppView } from './views/ToolsAppView';
 import { NotesAppView, NotesSubTab } from './views/NotesAppView';
 import { PasswordVaultView } from './views/PasswordVaultView';
 import {
-  computeNetWorthSummary,
-  formatCompactVnd,
-  normalizeFinanceHubData,
-} from './services/financeEngine';
+  formatCompactUsdVndPill,
+  normalizeToolsHubData,
+} from './services/currencyEngine';
 
 type OuterNavTab =
   | 'GOALS_LIST'
@@ -229,14 +228,15 @@ class ViewErrorBoundary extends React.Component<
 }
 
 export const App: React.FC = () => {
-  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, FINANCE = Sổ Tài Chính, NOTES = MindVault, VAULT = Két Mật Khẩu)
+  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, TOOLS = Tiện Ích, NOTES = MindVault, VAULT = Két Mật Khẩu)
   const [activeSuperApp, setActiveSuperApp] = useState<SuperAppId>(() => {
     try {
       const saved = localStorage.getItem('LEN_NUI_ACTIVE_SUPER_APP_V1');
+      if (saved === 'FINANCE') return 'TOOLS';
       if (
         saved === 'MONK' ||
         saved === 'CHINESE' ||
-        saved === 'FINANCE' ||
+        saved === 'TOOLS' ||
         saved === 'NOTES' ||
         saved === 'VAULT'
       ) {
@@ -650,7 +650,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tài Chính), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu)
+  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tiện Ích), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu)
   useEffect(() => {
     const onAltSwitch = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || isFocusFullScreen) return;
@@ -662,7 +662,7 @@ export const App: React.FC = () => {
         handleSwitchSuperApp('CHINESE');
       } else if (e.key === '3') {
         e.preventDefault();
-        handleSwitchSuperApp('FINANCE');
+        handleSwitchSuperApp('TOOLS');
       } else if (e.key === '4') {
         e.preventDefault();
         handleSwitchSuperApp('NOTES');
@@ -686,7 +686,7 @@ export const App: React.FC = () => {
   );
 
   /* =========================================================================
-     STREAM & SCREEN-RECORDING PRIVACY SHIELD (FINANCE + PASSWORD VAULT)
+     STREAM & SCREEN-RECORDING PRIVACY SHIELD (PASSWORD VAULT)
      ========================================================================= */
   const isNativeStreamShield = desktopBridge.isNativeStreamShieldSupported();
   const [streamShieldMode, setStreamShieldMode] = useState<'AUTO' | 'ALWAYS' | 'OFF'>(() => {
@@ -704,9 +704,9 @@ export const App: React.FC = () => {
   >([]);
   const [streamDaemonOutdated, setStreamDaemonOutdated] = useState(false);
   const [streamBrowserBypassed, setStreamBrowserBypassed] = useState(false);
-  const isSensitiveSuperApp = activeSuperApp === 'FINANCE' || activeSuperApp === 'VAULT';
+  const isSensitiveSuperApp = activeSuperApp === 'VAULT';
 
-  // Reset browser fallback bypass whenever leaving Finance / Vault
+  // Reset browser fallback bypass whenever leaving Vault
   useEffect(() => {
     if (!isSensitiveSuperApp && streamBrowserBypassed) {
       setStreamBrowserBypassed(false);
@@ -766,9 +766,9 @@ export const App: React.FC = () => {
       }
       const desc =
         next === 'ALWAYS'
-          ? 'Luôn bật chống quay màn hình 24/7 mỗi khi mở Tài Chính hoặc Két Mật Khẩu — Discord/OBS/Meet thấy đen thui, mắt bạn vẫn thấy rõ (chụp ảnh chủ động bằng nút Chụp ảnh hoặc Ctrl+Shift+S).'
+          ? 'Luôn bật chống quay màn hình 24/7 mỗi khi mở Két Mật Khẩu — Discord/OBS/Meet thấy đen thui, mắt bạn vẫn thấy rõ (chụp ảnh chủ động bằng nút Chụp ảnh hoặc Ctrl+Shift+S).'
           : next === 'AUTO'
-          ? 'Tự động phát hiện OBS / Discord / Google Meet / Zoom → che đen Tài Chính & Két Mật Khẩu trên stream (khi không mở app stream vẫn dùng Win+Shift+S bình thường).'
+          ? 'Tự động phát hiện OBS / Discord / Google Meet / Zoom → che đen Két Mật Khẩu trên stream (khi không mở app stream vẫn dùng Win+Shift+S bình thường).'
           : 'Đã tạm tắt lá chắn chống quay màn hình.';
       showSternMessage(
         `🛡️ STREAM SHIELD: ${next === 'ALWAYS' ? 'LUÔN BẬT 24/7' : next === 'AUTO' ? 'TỰ ĐỘNG' : 'TẮT'}`,
@@ -833,15 +833,15 @@ export const App: React.FC = () => {
     [db.huayuHub]
   );
 
-  const financeHubData = useMemo<FinanceHubData>(
-    () => normalizeFinanceHubData(db.financeHub),
-    [db.financeHub]
+  const toolsHubData = useMemo<ToolsHubData>(
+    () => normalizeToolsHubData(db.toolsHub),
+    [db.toolsHub]
   );
 
-  const financeNetWorthCompact = useMemo(() => {
-    const nw = computeNetWorthSummary(financeHubData);
-    return formatCompactVnd(nw.netWorth, financeHubData.privacyMode);
-  }, [financeHubData]);
+  const toolsUsdVndPill = useMemo(
+    () => formatCompactUsdVndPill(toolsHubData.currency.cachedRatesUsd),
+    [toolsHubData.currency.cachedRatesUsd]
+  );
 
   const handleUpdateHuayuHub = useCallback(
     (updater: (prev: HuayuHubData) => HuayuHubData) => {
@@ -860,13 +860,13 @@ export const App: React.FC = () => {
     [persistDb]
   );
 
-  const handleUpdateFinanceHub = useCallback(
-    (updater: (prev: FinanceHubData) => FinanceHubData) => {
+  const handleUpdateToolsHub = useCallback(
+    (updater: (prev: ToolsHubData) => ToolsHubData) => {
       persistDb((prev) => {
-        const current = normalizeFinanceHubData(prev.financeHub);
+        const current = normalizeToolsHubData(prev.toolsHub);
         return {
           ...prev,
-          financeHub: updater(current),
+          toolsHub: updater(current),
         };
       });
     },
@@ -4408,13 +4408,13 @@ export const App: React.FC = () => {
 
             <button
               type="button"
-              className={`super-app-tab ${activeSuperApp === 'FINANCE' ? 'is-active is-finance' : ''}`}
-              onClick={() => handleSwitchSuperApp('FINANCE')}
-              title="Sổ Tài Chính Cá Nhân (Ví, Chi tiêu, Ngân sách 50/30/20, Tiết kiệm, Vay nợ, Báo cáo) • Phím tắt Alt+3"
+              className={`super-app-tab ${activeSuperApp === 'TOOLS' ? 'is-active is-tools' : ''}`}
+              onClick={() => handleSwitchSuperApp('TOOLS')}
+              title="Trạm Tiện Ích Đa Năng (Chuyển Đổi Tiền Tệ Live + Biểu Đồ Tỷ Giá 1D→2Y...) • Phím tắt Alt+3"
             >
-              <Wallet size={15} />
-              <span className="super-app-tab-name">Tài Chính Cá Nhân</span>
-              <span className="super-app-tab-pill">{financeNetWorthCompact}</span>
+              <Wrench size={15} />
+              <span className="super-app-tab-name">Tiện Ích</span>
+              <span className="super-app-tab-pill">{toolsUsdVndPill}</span>
             </button>
 
             <button
@@ -4475,8 +4475,8 @@ export const App: React.FC = () => {
                     ? `ĐANG CHE ĐEN TRÊN STREAM (${detectedStreamApps.map((a) => a.processName).join(', ') || 'Luôn bật 24/7'}) — Mắt bạn thấy rõ, OBS/Discord/Meet thấy đen thui! Bấm để đổi chế độ.`
                     : `ĐANG PHỦ MÀN ĐEN BẢO VỆ (${detectedStreamApps.map((a) => a.processName).join(', ') || 'Luôn bật'}) — Bấm để đổi chế độ.`
                   : detectedStreamApps.length > 0
-                  ? `Phát hiện đang mở: ${detectedStreamApps.map((a) => a.processName).join(', ')} • Nếu chuyển sang Tài Chính / Két Mật Khẩu sẽ tự động che đen trên Stream! Bấm để đổi chế độ.`
-                  : 'Lá Chắn Chống Lộ Live Stream cho Tài Chính & Két Mật Khẩu (Bấm đổi: Tự động → Luôn bật 24/7 → Tắt)'
+                  ? `Phát hiện đang mở: ${detectedStreamApps.map((a) => a.processName).join(', ')} • Nếu chuyển sang Két Mật Khẩu sẽ tự động che đen trên Stream! Bấm để đổi chế độ.`
+                  : 'Lá Chắn Chống Lộ Live Stream cho Két Mật Khẩu (Bấm đổi: Tự động → Luôn bật 24/7 → Tắt)'
               }
             >
               {shouldEnforceStreamShield ? (
@@ -5636,7 +5636,7 @@ export const App: React.FC = () => {
             <div className="stream-blackout-curtain">
               <div className="stream-blackout-inner">
                 <div className="stream-blackout-icon">🎥🛡️</div>
-                <h2>ĐÃ CHE ĐEN GIAO DIỆN {activeSuperApp === 'FINANCE' ? 'TÀI CHÍNH' : 'KÉT MẬT KHẨU'} ĐỂ CHỐNG LỘ LIVE STREAM</h2>
+                <h2>ĐÃ CHE ĐEN GIAO DIỆN KÉT MẬT KHẨU ĐỂ CHỐNG LỘ LIVE STREAM</h2>
                 <p>
                   {detectedStreamApps.length > 0 ? (
                     <>
@@ -5679,15 +5679,11 @@ export const App: React.FC = () => {
             </div>
           )}
 
-        {!isFocusFullScreen &&
-          activeSuperApp === 'FINANCE' &&
-          (!shouldEnforceStreamShield || isNativeStreamShield || streamBrowserBypassed) && (
-          <FinanceAppView
-            data={financeHubData}
-            todayStr={todayStr}
-            onUpdateData={handleUpdateFinanceHub}
+        {!isFocusFullScreen && activeSuperApp === 'TOOLS' && (
+          <ToolsAppView
+            data={toolsHubData}
+            onUpdateData={handleUpdateToolsHub}
             onShowMessage={showSternMessage}
-            onZoomPhoto={setZoomedHistoryPhoto}
           />
         )}
 
@@ -6130,6 +6126,12 @@ export const App: React.FC = () => {
           if (focusedStrikeId) setIsFocusMinimized(true);
           setSelectedGoalId(null);
           setOuterTab(tab);
+        }}
+        onOpenToolsHub={(toolId) => {
+          if (toolId) {
+            handleUpdateToolsHub((prev) => ({ ...prev, activeToolId: toolId }));
+          }
+          handleSwitchSuperApp('TOOLS');
         }}
         onOpenNotesHub={(targetSubTab = 'OVERVIEW') => {
           setNotesInitialSubTab(targetSubTab);
