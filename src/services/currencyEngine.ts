@@ -196,6 +196,7 @@ export const FALLBACK_USD_RATES: Record<string, number> = {
 
 const VALID_TOOL_IDS = new Set([
   'CURRENCY',
+  'PRO_CALC',
   'UNIT_CLOCK',
   'LUNAR_DATE',
   'SMART_CALC',
@@ -298,6 +299,7 @@ export function normalizeToolsHubData(raw?: ToolsHubData | null): ToolsHubData {
       cachedRatesUpdatedAt: Number(cur.cachedRatesUpdatedAt) || 0,
       cachedRatesSource: cur.cachedRatesSource || def.currency.cachedRatesSource,
     },
+    calcHistory: Array.isArray(raw.calcHistory) ? raw.calcHistory : [],
     countdowns: Array.isArray(raw.countdowns) ? raw.countdowns : def.countdowns,
     scratchpads:
       Array.isArray(raw.scratchpads) && raw.scratchpads.length > 0

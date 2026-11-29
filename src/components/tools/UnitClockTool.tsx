@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, Globe, RotateCcw, Ruler } from 'lucide-react';
+import { SmartNumberInput } from './SmartNumberInput';
 
 type UnitCatId = 'LENGTH' | 'WEIGHT' | 'AREA' | 'TEMP' | 'SPEED' | 'DATA' | 'VOLUME';
 
@@ -275,12 +276,13 @@ export const UnitClockTool: React.FC = () => {
             <div>
               <span className="ut-field-label">Đang quy đổi từ: {activeUnit.label}</span>
               <div className="ut-unit-input-row">
-                <input
-                  type="text"
-                  inputMode="decimal"
+                <SmartNumberInput
+                  value={numericVal}
+                  onChange={(n) => setRawVal(String(n))}
+                  allowDecimal
+                  allowNegative={catId === 'TEMP'}
+                  formatThousands
                   className="zen-input ut-big-num-input"
-                  value={rawVal}
-                  onChange={(e) => setRawVal(e.target.value.replace(/[^0-9.,-]/g, ''))}
                   placeholder="Nhập giá trị..."
                 />
                 <span className="ut-unit-badge-big">{activeUnit.symbol}</span>

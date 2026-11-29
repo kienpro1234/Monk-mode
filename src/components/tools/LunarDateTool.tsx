@@ -2,17 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Clock, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { UtilityCountdownItem } from '../../types/models';
 import {
+  LunarDateInfo,
   convertLunarToSolar,
   convertSolarToLunar,
   getNextTetInfo,
 } from '../../services/vietLunarCalendar';
+import { SmartNumberInput } from './SmartNumberInput';
 
 interface LunarDateToolProps {
   countdowns: UtilityCountdownItem[];
   onChangeCountdowns: (next: UtilityCountdownItem[]) => void;
 }
 
-const WEEKDAY_HEADERS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+const WEEKDAY_HEADERS = ['Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy', 'Chủ nhật'];
+const WEEKDAY_VI_FULL = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -30,6 +33,22 @@ function parseIsoDate(iso: string): { y: number; m: number; d: number } {
 function formatViIso(iso: string): string {
   const { y, m, d } = parseIsoDate(iso);
   return `${pad2(d)}/${pad2(m)}/${y}`;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const ms = Date.parse(`${iso}T12:00:00`) + deltaDays * 86400000;
+  const d = new Date(ms);
+  return toIsoDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+interface CalendarCellItem {
+  day: number;
+  month: number;
+  year: number;
+  iso: string;
+  isCurrentMonth: boolean;
+  isSunday: boolean;
+  lunar: LunarDateInfo;
 }
 
 export const LunarDateTool: React.FC<LunarDateToolProps> = ({
@@ -66,37 +85,100 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
   const [cdNote, setCdNote] = useState('');
 
   const selectedParts = parseIsoDate(selectedIso);
+  const selectedWeekday = useMemo(() => {
+    const dt = new Date(selectedParts.y, selectedParts.m - 1, selectedParts.d);
+    return WEEKDAY_VI_FULL[dt.getDay()];
+  }, [selectedParts.y, selectedParts.m, selectedParts.d]);
+
   const selectedLunar = useMemo(
     () => convertSolarToLunar(selectedParts.d, selectedParts.m, selectedParts.y, 7),
     [selectedParts.d, selectedParts.m, selectedParts.y]
   );
 
-  const reverseSolar = useMemo(
-    () => convertLunarToSolar(lDay, lMonth, lYear, lLeap, 7),
-    [lDay, lMonth, lYear, lLeap]
-  );
+  const reverseSolar = useMemo(() => {
+    if (lDay < 1 || lDay > 30 || lMonth < 1 || lMonth > 12 || lYear < 1900 || lYear > 2100) {
+      return null;
+    }
+    return convertLunarToSolar(lDay, lMonth, lYear, lLeap, 7);
+  }, [lDay, lMonth, lYear, lLeap]);
 
   const nextTet = useMemo(() => getNextTetInfo(new Date()), []);
 
-  // Build month calendar grid (Monday-first)
-  const monthCells = useMemo(() => {
+  // Build full Monday-first calendar grid (including leading/trailing days from prev/next months!)
+  const monthCells = useMemo<CalendarCellItem[]>(() => {
     const firstDow = (new Date(viewYear, viewMonth - 1, 1).getDay() + 6) % 7; // 0 = Mon
     const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
-    const cells: Array<{
-      day: number;
-      iso: string;
-      lunar: ReturnType<typeof convertSolarToLunar>;
-    } | null> = [];
-    for (let i = 0; i < firstDow; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
+    const prevMonthYear = viewMonth === 1 ? viewYear - 1 : viewYear;
+    const prevMonth = viewMonth === 1 ? 12 : viewMonth - 1;
+    const daysInPrevMonth = new Date(prevMonthYear, prevMonth, 0).getDate();
+    const nextMonthYear = viewMonth === 12 ? viewYear + 1 : viewYear;
+    const nextMonth = viewMonth === 12 ? 1 : viewMonth + 1;
+
+    const cells: CalendarCellItem[] = [];
+
+    // Leading days of previous month
+    for (let i = firstDow - 1; i >= 0; i--) {
+      const d = daysInPrevMonth - i;
+      const dow = new Date(prevMonthYear, prevMonth - 1, d).getDay();
       cells.push({
         day: d,
+        month: prevMonth,
+        year: prevMonthYear,
+        iso: toIsoDate(prevMonthYear, prevMonth, d),
+        isCurrentMonth: false,
+        isSunday: dow === 0,
+        lunar: convertSolarToLunar(d, prevMonth, prevMonthYear, 7),
+      });
+    }
+
+    // Current month days
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dow = new Date(viewYear, viewMonth - 1, d).getDay();
+      cells.push({
+        day: d,
+        month: viewMonth,
+        year: viewYear,
         iso: toIsoDate(viewYear, viewMonth, d),
+        isCurrentMonth: true,
+        isSunday: dow === 0,
         lunar: convertSolarToLunar(d, viewMonth, viewYear, 7),
       });
     }
+
+    // Trailing days of next month to complete the final week cleanly
+    const remainder = cells.length % 7;
+    if (remainder !== 0) {
+      const fill = 7 - remainder;
+      for (let d = 1; d <= fill; d++) {
+        const dow = new Date(nextMonthYear, nextMonth - 1, d).getDay();
+        cells.push({
+          day: d,
+          month: nextMonth,
+          year: nextMonthYear,
+          iso: toIsoDate(nextMonthYear, nextMonth, d),
+          isCurrentMonth: false,
+          isSunday: dow === 0,
+          lunar: convertSolarToLunar(d, nextMonth, nextMonthYear, 7),
+        });
+      }
+    }
+
     return cells;
   }, [viewYear, viewMonth]);
+
+  // All holidays occurring inside the currently viewed month
+  const monthHolidays = useMemo(() => {
+    return monthCells
+      .filter((c) => c.isCurrentMonth && c.lunar.holidays.length > 0)
+      .flatMap((c) =>
+        c.lunar.holidays.map((h) => ({
+          iso: c.iso,
+          solarLabel: `${pad2(c.day)}/${pad2(c.month)}`,
+          lunarLabel: `${c.lunar.day}/${c.lunar.month} Âm`,
+          ...h,
+        }))
+      );
+  }, [monthCells]);
 
   // Date difference calculation
   const diffStats = useMemo(() => {
@@ -109,7 +191,6 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
     const remDays = absDays % 7;
     const approxMonths = (absDays / 30.4375).toFixed(1);
     const approxYears = (absDays / 365.25).toFixed(2);
-    // Count weekdays
     const minMs = Math.min(s, e);
     const maxMs = Math.max(s, e);
     let workDays = 0;
@@ -130,8 +211,23 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
     const m = target.getMonth() + 1;
     const d = target.getDate();
     const lunar = convertSolarToLunar(d, m, y, 7);
-    return { iso: toIsoDate(y, m, d), weekday: target.toLocaleDateString('vi-VN', { weekday: 'long' }), lunar };
+    return {
+      iso: toIsoDate(y, m, d),
+      weekday: target.toLocaleDateString('vi-VN', { weekday: 'long' }),
+      lunar,
+    };
   }, [addBase, addDays]);
+
+  const jumpToIso = (iso: string) => {
+    setSelectedIso(iso);
+    const p = parseIsoDate(iso);
+    setViewYear(p.y);
+    setViewMonth(p.m);
+  };
+
+  const handleStepDay = (delta: number) => {
+    jumpToIso(shiftIsoDate(selectedIso, delta));
+  };
 
   const handlePrevMonth = () => {
     if (viewMonth === 1) {
@@ -166,6 +262,12 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
 
   const todayMidnight = Date.parse(`${todayIso}T00:00:00`);
 
+  const yearOptions = useMemo(() => {
+    const yrs: number[] = [];
+    for (let y = 1950; y <= 2060; y++) yrs.push(y);
+    return yrs;
+  }, []);
+
   return (
     <div className="ut-panel-root">
       <div className="ut-subtabs">
@@ -174,7 +276,7 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
           className={`ut-subtab-btn ${subTab === 'CALENDAR' ? 'is-active' : ''}`}
           onClick={() => setSubTab('CALENDAR')}
         >
-          <Calendar size={15} /> Lịch Âm – Dương Việt Nam
+          <Calendar size={15} /> Lịch Vạn Niên (Âm – Dương VN)
         </button>
         <button
           type="button"
@@ -193,109 +295,324 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
       </div>
 
       {subTab === 'CALENDAR' && (
-        <div className="ut-split-2">
-          {/* Left: Interactive Dual Calendar */}
-          <div className="ut-card">
-            <div className="ut-cal-head">
-              <button type="button" className="zen-btn zen-btn-outline" onClick={handlePrevMonth}>
-                <ChevronLeft size={16} />
+        <div className="ut-col-stack">
+          {/* 1. LỊCH VẠN NIÊN DETAILED DAILY CARD (MATCHES ALL FIELDS IN SCREENSHOT, DARK SUPER-APP THEME) */}
+          <div className="ut-card ut-lvn-hero-card">
+            <div className="ut-lvn-hero-bar">
+              <div className="ut-lvn-hero-title">
+                <span>🗓️ LỊCH VẠN NIÊN</span>
+                <span className="ut-lvn-weekday-pill">{selectedWeekday}</span>
+                <span className="ut-lvn-term-pill">🌿 Tiết {selectedLunar.solarTerm}</span>
+              </div>
+
+              <div className="ut-lvn-quick-jump">
+                <label className="ut-muted-hint" style={{ whiteSpace: 'nowrap' }}>
+                  Xem nhanh theo ngày:
+                </label>
+                <input
+                  type="date"
+                  className="zen-input"
+                  style={{ width: 158, padding: '5px 9px', fontSize: 12.5 }}
+                  value={selectedIso}
+                  onChange={(e) => {
+                    if (e.target.value) jumpToIso(e.target.value);
+                  }}
+                />
+                {selectedIso !== todayIso && (
+                  <button
+                    type="button"
+                    className="ut-mini-chip is-active"
+                    onClick={() => jumpToIso(todayIso)}
+                  >
+                    Hôm nay
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Dual Big Solar & Lunar Date Centerpiece with < > Day Stepper */}
+            <div className="ut-lvn-dual-stage">
+              <button
+                type="button"
+                className="ut-lvn-step-btn"
+                onClick={() => handleStepDay(-1)}
+                title="Ngày hôm trước"
+              >
+                <ChevronLeft size={20} />
               </button>
-              <div style={{ textAlign: 'center' }}>
-                <strong style={{ fontSize: 17, color: '#fff' }}>
-                  Tháng {viewMonth} / {viewYear}
-                </strong>
-                <div style={{ fontSize: 12, color: '#8f9b95' }}>
-                  Bấm bất kỳ ngày nào để xem chi tiết Âm lịch &amp; Can Chi
+
+              <div className="ut-lvn-dual-cols">
+                <div className="ut-lvn-col-side">
+                  <span className="ut-lvn-side-label">Dương Lịch</span>
+                  <div className="ut-lvn-big-day is-solar">{pad2(selectedParts.d)}</div>
+                  <div className="ut-lvn-sub-main">
+                    Tháng {selectedParts.m} năm {selectedParts.y}
+                  </div>
+                </div>
+
+                <div className="ut-lvn-divider" />
+
+                <div className="ut-lvn-col-side">
+                  <span className="ut-lvn-side-label">Âm Lịch {selectedLunar.zodiacEmoji}</span>
+                  <div className="ut-lvn-big-day is-lunar">{pad2(selectedLunar.day)}</div>
+                  <div className="ut-lvn-sub-main">
+                    Tháng {selectedLunar.month}
+                    {selectedLunar.isLeap ? ' (Nhuận)' : ''} năm {selectedLunar.yearCanChi}
+                  </div>
+                  <div className="ut-lvn-sub-canchi">
+                    Ngày {selectedLunar.dayCanChi} — Tháng {selectedLunar.monthCanChi}
+                  </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="zen-btn zen-btn-outline"
-                  onClick={() => {
-                    setViewYear(today.y);
-                    setViewMonth(today.m);
-                    setSelectedIso(todayIso);
-                  }}
-                >
-                  Hôm nay
+
+              <button
+                type="button"
+                className="ut-lvn-step-btn"
+                onClick={() => handleStepDay(1)}
+                title="Ngày kế tiếp"
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
+
+            {/* Detailed Feng Shui / Almanack Lines (Exact Match to Screenshot + Extra Helpful Info) */}
+            <div className="ut-lvn-details-box">
+              <div className="ut-lvn-detail-row">
+                <strong>Mệnh ngày:</strong>
+                <span>
+                  {selectedLunar.napAm} ({selectedLunar.napAmElement}) —{' '}
+                  <span
+                    className={`ut-lvn-quality-badge is-${selectedLunar.dayQuality.toLowerCase()}`}
+                  >
+                    {selectedLunar.dayQuality === 'HOANG_DAO'
+                      ? `🟢 Ngày hoàng đạo (${selectedLunar.dayStarName})`
+                      : selectedLunar.dayQuality === 'HAC_DAO'
+                      ? `⚫ Ngày hắc đạo (${selectedLunar.dayStarName})`
+                      : `⚪ Ngày bình thường (${selectedLunar.dayStarName})`}
+                  </span>
+                </span>
+              </div>
+
+              <div className="ut-lvn-detail-row">
+                <strong>Giờ hoàng đạo:</strong>
+                <span className="ut-lvn-hours-list">
+                  {selectedLunar.auspiciousHours.join(', ')}
+                </span>
+              </div>
+
+              <div className="ut-lvn-detail-row">
+                <strong>Tuổi xung:</strong>
+                <span>
+                  <strong style={{ color: '#ffab91' }}>
+                    {selectedLunar.conflictingAges.join(', ')}
+                  </strong>
+                  <span className="ut-lvn-inline-sep">•</span>
+                  <strong>Tam hợp:</strong> {selectedLunar.tamHop.join(', ')}
+                  <span className="ut-lvn-inline-sep">•</span>
+                  <strong>Lục hợp:</strong> {selectedLunar.lucHop}
+                </span>
+              </div>
+
+              <div className="ut-lvn-detail-row">
+                <strong>Hướng xuất hành:</strong>
+                <span>
+                  Hỷ Thần: <strong style={{ color: '#4bf070' }}>{selectedLunar.hyThanDir}</strong>
+                  <span className="ut-lvn-inline-sep">•</span>
+                  Tài Thần: <strong style={{ color: '#f0c878' }}>{selectedLunar.taiThanDir}</strong>
+                </span>
+              </div>
+
+              {selectedLunar.holidays.length > 0 && (
+                <div className="ut-lvn-day-holidays">
+                  {selectedLunar.holidays.map((h, i) => (
+                    <div
+                      key={i}
+                      className={`ut-lvn-holiday-pill is-${h.category.toLowerCase()}`}
+                    >
+                      <span>
+                        {h.category === 'OFFICIAL_PAID'
+                          ? '🇻🇳'
+                          : h.category === 'TRADITIONAL_LUNAR'
+                          ? '🏮'
+                          : '📌'}{' '}
+                        <strong>{h.name}</strong>
+                      </span>
+                      {h.note && <small>• {h.note}</small>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 2. FULL MONTH LỊCH VẠN NIÊN GRID (WITH HOÀNG/HẮC ĐẠO DOTS, CAN CHI & HOLIDAY LABELS) */}
+          <div className="ut-card">
+            <div className="ut-cal-head" style={{ flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button type="button" className="zen-btn zen-btn-outline" onClick={handlePrevMonth}>
+                  <ChevronLeft size={16} />
                 </button>
+                <strong style={{ fontSize: 18, color: '#fff', letterSpacing: '0.02em' }}>
+                  THÁNG {pad2(viewMonth)} — {viewYear}
+                </strong>
                 <button type="button" className="zen-btn zen-btn-outline" onClick={handleNextMonth}>
                   <ChevronRight size={16} />
                 </button>
               </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  className="zen-input"
+                  style={{ width: 112, padding: '6px 9px', fontSize: 13 }}
+                  value={viewMonth}
+                  onChange={(e) => setViewMonth(Number(e.target.value))}
+                >
+                  {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                    <option key={m} value={m}>
+                      Tháng {m}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="zen-input"
+                  style={{ width: 92, padding: '6px 9px', fontSize: 13 }}
+                  value={viewYear}
+                  onChange={(e) => setViewYear(Number(e.target.value))}
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  className="zen-btn zen-btn-seal"
+                  onClick={() => jumpToIso(todayIso)}
+                >
+                  Hôm nay
+                </button>
+              </div>
             </div>
 
-            <div className="ut-cal-grid">
-              {WEEKDAY_HEADERS.map((w) => (
-                <div key={w} className="ut-cal-dow">
+            <div className="ut-cal-grid ut-lvn-month-grid">
+              {WEEKDAY_HEADERS.map((w, idx) => (
+                <div key={w} className={`ut-cal-dow ${idx === 6 ? 'is-sunday-hdr' : ''}`}>
                   {w}
                 </div>
               ))}
-              {monthCells.map((cell, idx) => {
-                if (!cell) return <div key={`empty-${idx}`} className="ut-cal-cell is-empty" />;
+
+              {monthCells.map((cell) => {
                 const isToday = cell.iso === todayIso;
                 const isSel = cell.iso === selectedIso;
                 const isSpecialLunar = cell.lunar.day === 1 || cell.lunar.day === 15;
+                const primaryHoliday = cell.lunar.holidays[0];
+                const hasHoliday = Boolean(primaryHoliday);
+
                 return (
                   <button
                     key={cell.iso}
                     type="button"
-                    className={`ut-cal-cell ${isToday ? 'is-today' : ''} ${isSel ? 'is-selected' : ''} ${
-                      isSpecialLunar ? 'is-lunar-key' : ''
+                    className={`ut-lvn-cell ${!cell.isCurrentMonth ? 'is-other-month' : ''} ${
+                      isToday ? 'is-today' : ''
+                    } ${isSel ? 'is-selected' : ''} ${
+                      cell.isSunday || cell.lunar.hasOfficialPaidHoliday ? 'is-red-day' : ''
                     }`}
-                    onClick={() => setSelectedIso(cell.iso)}
+                    onClick={() => jumpToIso(cell.iso)}
+                    title={`${formatViIso(cell.iso)} • Âm lịch: ${cell.lunar.day}/${cell.lunar.month} (${
+                      cell.lunar.dayCanChi
+                    }) • ${cell.lunar.dayStarName}${
+                      primaryHoliday ? ` • ${primaryHoliday.name}` : ''
+                    }`}
                   >
-                    <span className="ut-cal-solar">{cell.day}</span>
-                    <span className="ut-cal-lunar">
+                    <div className="ut-lvn-cell-top">
+                      <span className="ut-lvn-cell-solar">{pad2(cell.day)}</span>
+                      {cell.lunar.dayQuality === 'HOANG_DAO' && (
+                        <span className="ut-lvn-dot is-hd" title={cell.lunar.dayStarName} />
+                      )}
+                      {cell.lunar.dayQuality === 'HAC_DAO' && (
+                        <span className="ut-lvn-dot is-hc" title={cell.lunar.dayStarName} />
+                      )}
+                    </div>
+
+                    <div className={`ut-lvn-cell-lunar ${isSpecialLunar ? 'is-key' : ''}`}>
                       {cell.lunar.day === 1
                         ? `${cell.lunar.day}/${cell.lunar.month}${cell.lunar.isLeap ? 'N' : ''}`
                         : cell.lunar.day}
-                    </span>
-                    {cell.lunar.holiday && <span className="ut-cal-dot" title={cell.lunar.holiday} />}
+                    </div>
+
+                    <div
+                      className={`ut-lvn-cell-foot ${
+                        hasHoliday
+                          ? primaryHoliday.category === 'OFFICIAL_PAID'
+                            ? 'is-paid-holiday'
+                            : 'is-holiday'
+                          : ''
+                      }`}
+                    >
+                      {hasHoliday ? primaryHoliday.shortName : cell.lunar.dayCanChi}
+                    </div>
                   </button>
                 );
               })}
             </div>
+
+            {/* Legend */}
+            <div className="ut-lvn-legend">
+              <span>
+                <i className="ut-lvn-dot is-hd" /> Ngày hoàng đạo
+              </span>
+              <span>
+                <i className="ut-lvn-dot is-hc" /> Ngày hắc đạo
+              </span>
+              <span>
+                <i className="ut-lvn-dot is-paid" /> Nghỉ lễ hưởng nguyên lương (12 ngày/năm chuẩn 2026)
+              </span>
+            </div>
           </div>
 
-          {/* Right: Selected Day Details + 2-Way Converter */}
-          <div className="ut-col-stack">
-            <div className="ut-card ut-lunar-hero">
-              <div className="ut-lunar-hero-top">
-                <span className="ut-lunar-zodiac">{selectedLunar.zodiacEmoji}</span>
-                <div>
-                  <span className="ut-field-label">Dương lịch: {formatViIso(selectedIso)}</span>
-                  <h3 style={{ margin: '4px 0', fontSize: 22, color: '#fff' }}>
-                    Âm lịch: {pad2(selectedLunar.day)}/{pad2(selectedLunar.month)}
-                    {selectedLunar.isLeap ? ' (Nhuận)' : ''} / {selectedLunar.year}
-                  </h3>
-                  <div className="ut-lunar-canchi-row">
-                    <span>Năm {selectedLunar.yearCanChi}</span>
-                    <span>• Tháng {selectedLunar.monthCanChi}</span>
-                    <span>• Ngày {selectedLunar.dayCanChi}</span>
-                  </div>
+          {/* 3. BOTTOM ROW: HOLIDAYS IN CURRENT MONTH + REVERSE LUNAR -> SOLAR CONVERTER */}
+          <div className="ut-split-2">
+            <div className="ut-card">
+              <h4 className="ut-section-title">
+                🎉 Ngày Lễ &amp; Sự Kiện Trong Tháng {viewMonth}/{viewYear} ({monthHolidays.length})
+              </h4>
+              {monthHolidays.length === 0 ? (
+                <p className="ut-muted-hint">Không có ngày lễ lớn cố định trong tháng này.</p>
+              ) : (
+                <div className="ut-lvn-month-holidays">
+                  {monthHolidays.map((ev, idx) => (
+                    <button
+                      key={`${ev.iso}-${idx}`}
+                      type="button"
+                      className={`ut-lvn-mh-row ${ev.iso === selectedIso ? 'is-active' : ''}`}
+                      onClick={() => jumpToIso(ev.iso)}
+                    >
+                      <span
+                        className={`ut-lvn-mh-date ${
+                          ev.category === 'OFFICIAL_PAID' ? 'is-paid' : ''
+                        }`}
+                      >
+                        {ev.solarLabel}
+                      </span>
+                      <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                        <strong style={{ color: '#f3f6f4', fontSize: 13.5, display: 'block' }}>
+                          {ev.name}
+                        </strong>
+                        <span style={{ fontSize: 11.5, color: '#8f9d97' }}>
+                          {ev.lunarLabel}
+                          {ev.note ? ` • ${ev.note}` : ''}
+                        </span>
+                      </div>
+                      {ev.category === 'OFFICIAL_PAID' && (
+                        <span className="ut-lvn-paid-tag">Nghỉ lễ</span>
+                      )}
+                    </button>
+                  ))}
                 </div>
-              </div>
-              {selectedLunar.holiday && (
-                <div className="ut-lunar-holiday-banner">{selectedLunar.holiday}</div>
               )}
-
-              <div className="ut-field-inline" style={{ marginTop: 12 }}>
-                <label className="zen-label">Chọn nhanh ngày Dương lịch:</label>
-                <input
-                  type="date"
-                  className="zen-input"
-                  value={selectedIso}
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    setSelectedIso(e.target.value);
-                    const p = parseIsoDate(e.target.value);
-                    setViewYear(p.y);
-                    setViewMonth(p.m);
-                  }}
-                />
-              </div>
             </div>
 
             <div className="ut-card">
@@ -303,47 +620,63 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
               <div className="ut-grid-3">
                 <div>
                   <label className="zen-label">Ngày Âm</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={lDay}
+                    onChange={setLDay}
                     min={1}
                     max={30}
-                    className="zen-input"
-                    value={lDay}
-                    onChange={(e) => setLDay(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                    formatThousands={false}
                   />
                 </div>
                 <div>
                   <label className="zen-label">Tháng Âm</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={lMonth}
+                    onChange={setLMonth}
                     min={1}
                     max={12}
-                    className="zen-input"
-                    value={lMonth}
-                    onChange={(e) => setLMonth(Math.max(1, Math.min(12, Number(e.target.value) || 1)))}
+                    formatThousands={false}
                   />
                 </div>
                 <div>
                   <label className="zen-label">Năm Âm</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={lYear}
+                    onChange={setLYear}
                     min={1900}
                     max={2100}
-                    className="zen-input"
-                    value={lYear}
-                    onChange={(e) => setLYear(Number(e.target.value) || today.y)}
+                    formatThousands={false}
                   />
                 </div>
               </div>
               <label className="ut-check-row" style={{ marginTop: 10 }}>
-                <input type="checkbox" checked={lLeap} onChange={(e) => setLLeap(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={lLeap}
+                  onChange={(e) => setLLeap(e.target.checked)}
+                />
                 <span>Tháng nhuận (nếu năm đó có tháng nhuận này)</span>
               </label>
 
               <div className="ut-result-banner" style={{ marginTop: 12 }}>
                 {reverseSolar ? (
                   <>
-                    <span>Ngày Dương lịch tương ứng:</span>
+                    <div>
+                      <span>Ngày Dương lịch tương ứng:</span>
+                      <div style={{ marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className="ut-mini-chip"
+                          onClick={() =>
+                            jumpToIso(
+                              toIsoDate(reverseSolar.year, reverseSolar.month, reverseSolar.day)
+                            )
+                          }
+                        >
+                          Xem chi tiết trên lịch →
+                        </button>
+                      </div>
+                    </div>
                     <strong>
                       {pad2(reverseSolar.day)}/{pad2(reverseSolar.month)}/{reverseSolar.year}
                     </strong>
@@ -361,7 +694,6 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
 
       {subTab === 'COUNTDOWN' && (
         <div className="ut-col-stack">
-          {/* Built-in Tet Countdown + User Countdowns */}
           <div className="ut-cd-grid">
             <div className="ut-cd-card is-tet">
               <div className="ut-cd-head">
@@ -405,7 +737,9 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
                     </div>
                     <div className="ut-cd-big-num" style={{ color: isPast ? '#ff8a80' : cd.color }}>
                       <strong>{diff === 0 ? 'HÔM NAY!' : Math.abs(diff)}</strong>
-                      <span>{diff === 0 ? '🔥 Chiến thôi!' : isPast ? 'ngày đã qua' : 'ngày nữa'}</span>
+                      <span>
+                        {diff === 0 ? '🔥 Chiến thôi!' : isPast ? 'ngày đã qua' : 'ngày nữa'}
+                      </span>
                     </div>
                     {cd.note && <p className="ut-cd-note">{cd.note}</p>}
                   </div>
@@ -414,11 +748,17 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
           </div>
 
           <form className="ut-card" onSubmit={handleAddCountdown}>
-            <h4 className="ut-section-title">➕ Thêm Mốc Đếm Ngược Cá Nhân (HSK, Deadline, Sinh Nhật...)</h4>
+            <h4 className="ut-section-title">
+              ➕ Thêm Mốc Đếm Ngược Cá Nhân (HSK, Deadline, Sinh Nhật...)
+            </h4>
             <div className="ut-grid-4">
               <div>
                 <label className="zen-label">Icon</label>
-                <select className="zen-input" value={cdIcon} onChange={(e) => setCdIcon(e.target.value)}>
+                <select
+                  className="zen-input"
+                  value={cdIcon}
+                  onChange={(e) => setCdIcon(e.target.value)}
+                >
                   {['🎯', '🏮', '🎓', '🎂', '✈️', '🏆', '💼', '💪', '❤️'].map((ic) => (
                     <option key={ic} value={ic}>
                       {ic}
@@ -529,11 +869,11 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
               </div>
               <div>
                 <label className="zen-label">Số ngày cộng (+) hoặc trừ (-)</label>
-                <input
-                  type="number"
-                  className="zen-input"
+                <SmartNumberInput
                   value={addDays}
-                  onChange={(e) => setAddDays(Number(e.target.value) || 0)}
+                  onChange={setAddDays}
+                  allowNegative
+                  formatThousands
                 />
               </div>
             </div>

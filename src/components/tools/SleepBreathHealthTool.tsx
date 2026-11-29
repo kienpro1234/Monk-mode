@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, Eye, Moon, Play, Square, Volume2, VolumeX, Wind } from 'lucide-react';
 import { soundEngine } from '../../utils/soundEngine';
+import { SmartNumberInput } from './SmartNumberInput';
 
 type WellnessTab = 'SLEEP' | 'BREATH' | 'HEALTH';
 
@@ -396,35 +397,33 @@ export const SleepBreathHealthTool: React.FC = () => {
             <div className="ut-grid-3" style={{ marginTop: 12 }}>
               <div>
                 <label className="zen-label">Tuổi</label>
-                <input
-                  type="number"
+                <SmartNumberInput
+                  value={age}
+                  onChange={setAge}
                   min={10}
                   max={100}
-                  className="zen-input"
-                  value={age}
-                  onChange={(e) => setAge(Math.max(10, Number(e.target.value) || 20))}
+                  formatThousands={false}
                 />
               </div>
               <div>
                 <label className="zen-label">Chiều cao (cm)</label>
-                <input
-                  type="number"
+                <SmartNumberInput
+                  value={heightCm}
+                  onChange={setHeightCm}
                   min={100}
                   max={230}
-                  className="zen-input"
-                  value={heightCm}
-                  onChange={(e) => setHeightCm(Math.max(100, Number(e.target.value) || 170))}
+                  formatThousands={false}
                 />
               </div>
               <div>
                 <label className="zen-label">Cân nặng (kg)</label>
-                <input
-                  type="number"
+                <SmartNumberInput
+                  value={weightKg}
+                  onChange={setWeightKg}
                   min={30}
                   max={200}
-                  className="zen-input"
-                  value={weightKg}
-                  onChange={(e) => setWeightKg(Math.max(30, Number(e.target.value) || 60))}
+                  allowDecimal
+                  formatThousands={false}
                 />
               </div>
             </div>

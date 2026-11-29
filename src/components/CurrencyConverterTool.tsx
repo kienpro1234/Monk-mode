@@ -227,7 +227,10 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
     onUpdateState((prev) => ({
       ...prev,
       activeCurrency: code,
-      baseAmountInput: state.numberStyle === 'EU_VN' ? nextInput.replace('.', ',') : nextInput,
+      baseAmountInput: formatCurrencyInputLive(
+        prev.numberStyle === 'EU_VN' ? nextInput.replace('.', ',') : nextInput,
+        prev.numberStyle
+      ),
     }));
     window.setTimeout(() => {
       activeInputRef.current?.focus();
@@ -235,10 +238,51 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
     }, 20);
   };
 
+  const formatCurrencyInputLive = useCallback(
+    (raw: string, numStyle: 'EU_VN' | 'US'): string => {
+      const cleaned = raw.replace(/[^0-9.,+\-*/×÷()\s]/g, '');
+      const hasOps = /[+\-*/×÷()]/.test(cleaned.trim().replace(/^-/, ''));
+      if (hasOps) return cleaned;
+
+      const decSep = numStyle === 'EU_VN' ? ',' : '.';
+      const thouSep = numStyle === 'EU_VN' ? '.' : ',';
+      // Strip existing thousand separators
+      const stripped = cleaned.split(thouSep).join('');
+      const parts = stripped.split(decSep);
+      let intPart = (parts[0] || '').replace(/\D/g, '');
+      const hasDec = parts.length > 1;
+      const decPart = hasDec ? parts.slice(1).join('').replace(/\D/g, '') : '';
+
+      if (intPart.length > 1) {
+        intPart = intPart.replace(/^0+/, '') || '0';
+      } else if (intPart === '' && hasDec) {
+        intPart = '0';
+      }
+
+      const grouped = intPart ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, thouSep) : '';
+      return hasDec ? `${grouped}${decSep}${decPart}` : grouped;
+    },
+    []
+  );
+
   const handleInputChange = (val: string) => {
-    // Allow digits, dot, comma, math operators, parens, spaces
-    const cleaned = val.replace(/[^0-9.,+\-*/×÷()\s]/g, '');
-    onUpdateState((prev) => ({ ...prev, baseAmountInput: cleaned }));
+    const formatted = formatCurrencyInputLive(val, state.numberStyle);
+    onUpdateState((prev) => ({ ...prev, baseAmountInput: formatted }));
+  };
+
+  const handleAppendCurrencyZeros = (zeros: '000' | '000000') => {
+    onUpdateState((prev) => {
+      const curNum = evaluateAmountExpression(prev.baseAmountInput, prev.numberStyle);
+      const base = curNum > 0 ? curNum : 1;
+      const mult = zeros === '000000' ? 1_000_000 : 1_000;
+      const nextNum = Math.round(base * mult * 1e6) / 1e6;
+      if (!Number.isFinite(nextNum) || nextNum > 999_999_999_999_999) return prev;
+      const rawStr = prev.numberStyle === 'EU_VN' ? String(nextNum).replace('.', ',') : String(nextNum);
+      return {
+        ...prev,
+        baseAmountInput: formatCurrencyInputLive(rawStr, prev.numberStyle),
+      };
+    });
   };
 
   const commitEvaluatedExpression = () => {
@@ -248,7 +292,10 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
       val >= 100 ? String(Number(val.toFixed(2))) : String(Number(val.toFixed(4)));
     onUpdateState((prev) => ({
       ...prev,
-      baseAmountInput: prev.numberStyle === 'EU_VN' ? formatted.replace('.', ',') : formatted,
+      baseAmountInput: formatCurrencyInputLive(
+        prev.numberStyle === 'EU_VN' ? formatted.replace('.', ',') : formatted,
+        prev.numberStyle
+      ),
     }));
   };
 
@@ -260,7 +307,10 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
     if (key === 'BACK') {
       onUpdateState((prev) => {
         const next = prev.baseAmountInput.slice(0, -1);
-        return { ...prev, baseAmountInput: next || '0' };
+        return {
+          ...prev,
+          baseAmountInput: next ? formatCurrencyInputLive(next, prev.numberStyle) : '0',
+        };
       });
       return;
     }
@@ -268,12 +318,16 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
       commitEvaluatedExpression();
       return;
     }
+    if (key === '000' || key === '000000') {
+      handleAppendCurrencyZeros(key);
+      return;
+    }
     onUpdateState((prev) => {
       const cur = prev.baseAmountInput;
-      if (cur === '0' && /^[0-9]$/.test(key)) {
-        return { ...prev, baseAmountInput: key };
+      if ((cur === '0' || cur === '') && /^[0-9]+$/.test(key)) {
+        return { ...prev, baseAmountInput: formatCurrencyInputLive(key, prev.numberStyle) };
       }
-      return { ...prev, baseAmountInput: cur + key };
+      return { ...prev, baseAmountInput: formatCurrencyInputLive(cur + key, prev.numberStyle) };
     });
   };
 
@@ -421,10 +475,17 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
                   type="button"
                   className="cur-more-item"
                   onClick={() => {
-                    onUpdateState((prev) => ({
-                      ...prev,
-                      numberStyle: prev.numberStyle === 'EU_VN' ? 'US' : 'EU_VN',
-                    }));
+                    onUpdateState((prev) => {
+                      const nextStyle = prev.numberStyle === 'EU_VN' ? 'US' : 'EU_VN';
+                      const curVal = evaluateAmountExpression(prev.baseAmountInput, prev.numberStyle);
+                      const rawStr =
+                        nextStyle === 'EU_VN' ? String(curVal).replace('.', ',') : String(curVal);
+                      return {
+                        ...prev,
+                        numberStyle: nextStyle,
+                        baseAmountInput: formatCurrencyInputLive(rawStr, nextStyle),
+                      };
+                    });
                     setShowMoreMenu(false);
                   }}
                 >
@@ -479,7 +540,7 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
         </div>
       </div>
 
-      {/* Quick Preset Amounts & Calculator Strip */}
+      {/* Quick Preset Amounts & Zero Shortcuts Strip */}
       <div className="cur-preset-strip">
         <div className="cur-preset-chips">
           {PRESET_AMOUNTS.map((p) => (
@@ -489,11 +550,32 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
               className={`cur-preset-chip ${
                 numericBaseAmount === Number(p.val) && !isExpressionActive ? 'is-active' : ''
               }`}
-              onClick={() => onUpdateState((prev) => ({ ...prev, baseAmountInput: p.val }))}
+              onClick={() =>
+                onUpdateState((prev) => ({
+                  ...prev,
+                  baseAmountInput: formatCurrencyInputLive(p.val, prev.numberStyle),
+                }))
+              }
             >
               {p.label}
             </button>
           ))}
+          <button
+            type="button"
+            className="cur-preset-chip is-zero-short"
+            onClick={() => handleAppendCurrencyZeros('000')}
+            title="Thêm nhanh 3 số 0 (Nghìn)"
+          >
+            +000
+          </button>
+          <button
+            type="button"
+            className="cur-preset-chip is-zero-short is-mil"
+            onClick={() => handleAppendCurrencyZeros('000000')}
+            title="Thêm nhanh 6 số 0 (Triệu)"
+          >
+            +000,000
+          </button>
         </div>
         <div className="cur-preset-right">
           <button
@@ -643,7 +725,7 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
                       }}
                       aria-label={`Nhập số tiền ${code}`}
                       style={{
-                        width: `${Math.max(4, Math.min(18, state.baseAmountInput.length + 1))}ch`,
+                        width: `${Math.max(4, Math.min(22, state.baseAmountInput.length + 1))}ch`,
                       }}
                     />
                   </div>
@@ -700,8 +782,8 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
               =
             </button>
 
-            <button type="button" className="cur-calc-key" onClick={() => handleCalcButton('00')}>
-              00
+            <button type="button" className="cur-calc-key is-op" onClick={() => handleCalcButton('000')}>
+              000
             </button>
             <button type="button" className="cur-calc-key" onClick={() => handleCalcButton('0')}>
               0
@@ -715,10 +797,11 @@ export const CurrencyConverterTool: React.FC<CurrencyConverterToolProps> = ({
             </button>
             <button
               type="button"
-              className="cur-calc-key is-fn"
-              onClick={() => setShowCalculator(false)}
+              className="cur-calc-key is-op"
+              onClick={() => handleCalcButton('000000')}
+              title="Thêm 6 số 0 (Triệu)"
             >
-              Đóng
+              +6 số 0
             </button>
           </div>
         </div>

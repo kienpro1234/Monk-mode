@@ -12,10 +12,12 @@ import {
   Play,
   QrCode,
   Ruler,
+  Sigma,
   Wrench,
 } from 'lucide-react';
 import { CurrencyToolState, ToolsHubData, UtilityToolId } from '../types/models';
 import { CurrencyConverterTool } from '../components/CurrencyConverterTool';
+import { ProCalculatorTool } from '../components/tools/ProCalculatorTool';
 import { UnitClockTool } from '../components/tools/UnitClockTool';
 import { LunarDateTool } from '../components/tools/LunarDateTool';
 import { SmartCalcTool } from '../components/tools/SmartCalcTool';
@@ -43,7 +45,7 @@ interface ToolNavEntry {
 
 const TOOL_GROUPS: Array<{ title: string; items: ToolNavEntry[] }> = [
   {
-    title: '💱 Tiền Tệ & Tỷ Giá',
+    title: '⭐ Công Cụ Cốt Lõi',
     items: [
       {
         id: 'CURRENCY',
@@ -51,6 +53,13 @@ const TOOL_GROUPS: Array<{ title: string; items: ToolNavEntry[] }> = [
         shortDesc: 'Tỷ giá live 65+ tiền tệ & Biểu đồ 1D→2Y',
         icon: <ArrowLeftRight size={15} />,
         badge: 'LIVE',
+      },
+      {
+        id: 'PRO_CALC',
+        label: 'Máy Tính Khoa Học VIP',
+        shortDesc: 'Casio Pro S⇔D, Giải PT/Hệ PT, HEX/BIN & Đồ thị f(x)',
+        icon: <Sigma size={15} />,
+        badge: 'VIP',
       },
     ],
   },
@@ -161,7 +170,7 @@ export const ToolsAppView: React.FC<ToolsAppViewProps> = ({
           </div>
           <div>
             <span className="tools-hub-kicker">
-              UTILITY TOOLBOX — 10 TIỆN ÍCH ĐA NĂNG ALL-IN-ONE
+              UTILITY TOOLBOX — 11 TIỆN ÍCH ĐA NĂNG ALL-IN-ONE
             </span>
             <h1>🧰 {activeMeta.label}</h1>
           </div>
@@ -236,6 +245,15 @@ export const ToolsAppView: React.FC<ToolsAppViewProps> = ({
               state={data.currency}
               onUpdateState={handleUpdateCurrency}
               onShowMessage={onShowMessage}
+            />
+          )}
+
+          {data.activeToolId === 'PRO_CALC' && (
+            <ProCalculatorTool
+              history={data.calcHistory || []}
+              onChangeHistory={(next) =>
+                onUpdateData((prev) => ({ ...prev, calcHistory: next }))
+              }
             />
           )}
 

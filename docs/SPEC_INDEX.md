@@ -1,6 +1,6 @@
 # 🏔️ ĐẶC TẢ HỆ THỐNG TỔNG QUAN — LÊN NÚI PERSONAL SUPER APP
 
-> **Phiên bản hiện tại:** `v2.6.0`  
+> **Phiên bản hiện tại:** `v2.7.1`  
 > **Cập nhật lần cuối:** `2026-11-29`  
 > **Nền tảng:** Windows Desktop App (Electron Native + Node.js Background Daemon `127.0.0.1:5173` + React 18 + TypeScript + Vite)  
 > **Nhật ký phiên bản chi tiết:** Xem [`docs/CHANGELOG.md`](./CHANGELOG.md)
@@ -15,7 +15,7 @@
 |---|---|---|---|---|---|
 | 1 | `MONK` | ⛰️ **Lên Núi (Monk Mode)** — Kỷ luật, Công Phá, Pomodoro, Nghi Thức, Luật Núi | `Alt + 1` | [`01-monk-mode.md`](./specs/01-monk-mode.md) | `v2.1.0` |
 | 2 | `CHINESE` | 🏮 **Huáyǔ Hub (华语枢纽)** — Cẩm Nang Học Tiếng Trung All-in-One | `Alt + 2` | [`02-huayu-hub.md`](./specs/02-huayu-hub.md) | `v2.0.0` |
-| 3 | `TOOLS` | 🧰 **Trạm Tiện Ích Đa Năng** — 10 Tiện Ích All-in-One (Tiền Tệ, Âm Lịch, Lương, Âm Thanh, QR/VietQR, Chữ Hán...) | `Alt + 3` | [`03-utility-tools.md`](./specs/03-utility-tools.md) | `v2.6.0` |
+| 3 | `TOOLS` | 🧰 **Trạm Tiện Ích Đa Năng** — 11 Tiện Ích All-in-One (Tiền Tệ, Máy Tính VIP, Lịch Vạn Niên, Âm Thanh, QR/VietQR, Chữ Hán...) | `Alt + 3` | [`03-utility-tools.md`](./specs/03-utility-tools.md) | `v2.7.1` |
 | 4 | `NOTES` | 🧠 **MindVault** — Nhật Ký, Kho Tư Duy & Bí Kíp Sống | `Alt + 4` | [`04-mindvault-notes.md`](./specs/04-mindvault-notes.md) | `v2.5.0` |
 | 5 | `VAULT` | 🔐 **Két Mật Khẩu** — Zero-Knowledge Password Vault | `Alt + 5` | [`05-password-vault.md`](./specs/05-password-vault.md) | `v2.4.0` |
 

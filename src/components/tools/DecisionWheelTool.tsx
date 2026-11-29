@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Dices, RotateCw, Shuffle, Sparkles } from 'lucide-react';
 import { soundEngine } from '../../utils/soundEngine';
+import { SmartNumberInput } from './SmartNumberInput';
 
 interface DecisionWheelToolProps {
   options: string[];
@@ -285,20 +286,20 @@ export const DecisionWheelTool: React.FC<DecisionWheelToolProps> = ({
 
               <div className="ut-mini-random-box">
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input
-                    type="number"
-                    className="zen-input"
+                  <SmartNumberInput
                     value={randMin}
-                    onChange={(e) => setRandMin(Number(e.target.value) || 0)}
-                    style={{ width: 70 }}
+                    onChange={setRandMin}
+                    allowNegative
+                    formatThousands
+                    style={{ width: 92 }}
                   />
                   <span style={{ color: '#8f9b95' }}>→</span>
-                  <input
-                    type="number"
-                    className="zen-input"
+                  <SmartNumberInput
                     value={randMax}
-                    onChange={(e) => setRandMax(Number(e.target.value) || 100)}
-                    style={{ width: 78 }}
+                    onChange={setRandMax}
+                    allowNegative
+                    formatThousands
+                    style={{ width: 98 }}
                   />
                   <button
                     type="button"

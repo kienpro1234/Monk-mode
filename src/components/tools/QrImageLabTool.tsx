@@ -6,6 +6,7 @@ import {
   buildVietQrPayload,
   encodeQrMatrix,
 } from '../../services/qrCodeEngine';
+import { SmartNumberInput } from './SmartNumberInput';
 
 type QrMode = 'VIETQR' | 'LINK' | 'WIFI' | 'CONTACT';
 
@@ -334,13 +335,14 @@ export const QrImageLabTool: React.FC = () => {
                 </div>
                 <div className="ut-grid-2">
                   <div>
-                    <label className="zen-label">💵 Số tiền (VNĐ — bỏ trống để người gửi tự nhập)</label>
-                    <input
-                      type="text"
-                      className="zen-input"
-                      placeholder="VD: 250000"
-                      value={amountVnd}
-                      onChange={(e) => setAmountVnd(e.target.value.replace(/[^\d]/g, ''))}
+                    <label className="zen-label">💵 Số tiền (VNĐ — để 0 nếu người gửi tự nhập)</label>
+                    <SmartNumberInput
+                      value={Number(amountVnd.replace(/\D/g, '')) || 0}
+                      onChange={(n) => setAmountVnd(n > 0 ? String(Math.round(n)) : '')}
+                      min={0}
+                      formatThousands
+                      showZeroShortcuts
+                      placeholder="VD: 250,000"
                     />
                   </div>
                   <div>

@@ -197,6 +197,13 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
               onSelect: () => onOpenToolsHub('CURRENCY'),
             },
             {
+              id: 'app-tools-pro-calc',
+              group: 'TAB' as const,
+              title: '🧮 Tiện Ích: Máy Tính Khoa Học VIP (Casio Pro + Giải PT + Đồ Thị)',
+              subtitle: 'S⇔D phân số, DEG/RAD, Giải PT bậc 2-3, Hệ PT, HEX/BIN Bitwise, Vẽ đồ thị f(x) & Thống kê',
+              onSelect: () => onOpenToolsHub('PRO_CALC'),
+            },
+            {
               id: 'app-tools-unit-clock',
               group: 'TAB' as const,
               title: '📏 Tiện Ích: Quy Đổi Đơn Vị & Đồng Hồ Thế Giới',

@@ -4,6 +4,44 @@
 
 ---
 
+## [v2.7.1] — 2026-11-29 — Chuẩn Hóa Bộ Nhập Số & Tiền Tệ Thông Minh (Tách Số 12,000,000, Hết Lỗi Số 0 Đầu & Phím Nhanh 000 / 000000)
+### 🐛 Sửa lỗi (Fixed)
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — Triệt tiêu hoàn toàn lỗi dính số `0` ở đầu (`003000000`, `07`...) trên mọi ô nhập số & tiền tệ** (`src/components/tools/SmartNumberInput.tsx`, `src/components/tools/SmartCalcTool.tsx`, `src/components/tools/ProCalculatorTool.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/tools/QrImageLabTool.tsx`, `src/components/tools/UnitClockTool.tsx`, `src/components/tools/SleepBreathHealthTool.tsx`, `src/components/tools/LunarDateTool.tsx`, `src/components/tools/DecisionWheelTool.tsx`):
+  - Thay thế toàn bộ `<input type="number">` dễ dính số `0` đầu của React bằng bộ nhập số chuẩn hóa **`SmartNumberInput`** (tự bỏ số `0` thừa ở đầu khi gõ, cho phép xóa trắng tạm thời khi sửa mà không nhảy ngược về giá trị cũ, chỉ chuẩn hóa giới hạn `min/max` khi rời ô, đồng thời giữ chính xác vị trí con trỏ gõ).
+
+### ✨ Thêm mới (Added)
+- **Hiển thị tự động tách dấu phẩy hàng nghìn theo thời gian thực (`12,000,000`) & phím bấm nhanh 3 số 0 (`000`) / 6 số 0 (`000000`)** (`src/components/tools/SmartNumberInput.tsx`, `src/services/proCalcEngine.ts`, `src/components/tools/ProCalculatorTool.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/styles/shanshui.css`):
+  - **Ô nhập tiền trên các tiện ích** (*Lương Gross↔Net, Chia Bill nhóm, Lãi kép tiết kiệm, Giảm giá/Trả góp, VietQR*): tự tách `12,000,000` ngay lúc gõ, tích hợp sẵn 2 nút nhanh **`000`** (`×1,000`) và **`000000`** (`×1,000,000`) ngay cạnh ô nhập (gõ `12` → bấm `000` hai lần hoặc bấm `000000` một lần = `12,000,000`), kèm dòng đọc nhanh tiền Việt (`≈ 12 triệu đồng`, `≈ 1,25 tỷ đồng`).
+  - **Máy Tính Khoa Học VIP (`PRO_CALC`)**: tự tách hàng nghìn sống ngay trong biểu thức (`12,000,000 + 3,500,000`) mà không ảnh hưởng dấu phẩy hàm nhiều tham số (`ncr(10, 3)`), kèm thanh phím nhanh **`+000 (Nghìn)`** và **`+000,000 (Triệu)`** ngay trên bàn phím.
+  - **Chuyển Đổi Tiền Tệ (`CURRENCY`)**: tự tách hàng nghìn sống theo định dạng đang chọn (`12.000.000` / `12,000,000`, tự đồng bộ khi đổi kiểu số), thêm phím nhanh **`+000`** & **`+000,000`** ở cả thanh gợi ý nhanh lẫn bàn phím máy tính thả xuống.
+
+---
+
+## [v2.7.0] — 2026-11-29 — Máy Tính Khoa Học & Đa Năng VIP (4 Chế Độ Pro) Trong Trạm Tiện Ích
+### ✨ Thêm mới (Added)
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — 🧮 Máy Tính Khoa Học VIP (`PRO_CALC`, nâng tổng lên 11 công cụ)** (`src/services/proCalcEngine.ts`, `src/components/tools/ProCalculatorTool.tsx`, `src/views/ToolsAppView.tsx`, `src/styles/shanshui.css`):
+  - **Bộ máy tính toán AST đệ quy thuần TypeScript (không dùng `eval()`)**: hỗ trợ nhân ẩn chuẩn Casio (`2(3+4)`, `2π`, `3sin(30)`, `2√9`), lũy thừa kết hợp phải (`2^3^2 = 512`), tính phần trăm thông minh (`200+10% = 220`, `200-15% = 170`), khử nhiễu dấu phẩy động (`0.1+0.2 = 0.3`), đổi **Phân số chính xác ↔ Thập phân (`S⇔D`)**, góc **DEG / RAD / GRAD**, tầng **2nd SHIFT**, thanh nhớ **`MC MR M+ M- MS`** & biến `Ans`, gõ trực tiếp bằng bàn phím vật lý, hiển thị kết quả xem trước sống khi đang gõ, cùng **Băng Lịch Sử Tính Toán lưu bền vững vào DB** cho phép gắn ghi chú tên phép tính và bấm chèn lại kết quả.
+  - **Chế độ Giải Phương Trình & Hệ PT (Casio EQN):** giải phương trình **Bậc 2** (kèm Δ, nghiệm phức & tọa độ đỉnh parabol), **Bậc 3** (Cardano / lượng giác), **Hệ 2 ẩn (2×2)** và **Hệ 3 ẩn (3×3)** bằng khử Gauss-Jordan kèm biểu diễn phân số `a/b`.
+  - **Chế độ Lập Trình Viên (Programmer):** chuyển đổi sống đồng thời **HEX / DEC / OCT / BIN** bằng `BigInt` (8/16/32/64-bit), phép toán Bitwise (`AND`, `OR`, `XOR`, `NOT`, `<<`, `>>`) và **bảng đảo từng bit `0 ↔ 1` trực tiếp**.
+  - **Chế độ Đồ Thị Hàm Số & Thống Kê:** vẽ đồng thời tối đa 3 hàm số `y = f(x)` trên mặt phẳng tọa độ SVG tương tác (phóng to/thu nhỏ, rê chuột đọc tọa độ chính xác) + phân tích thống kê dãy số (`n`, Tổng, Trung bình, Trung vị, Min/Max, Độ lệch chuẩn `s` & `σ`).
+
+---
+
+## [v2.6.1] — 2026-11-29 — Nâng Cấp Lịch Vạn Niên Chuẩn Chi Tiết & Cập Nhật Đầy Đủ Ngày Lễ 2026
+### ✨ Thêm mới (Added)
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — Lịch Vạn Niên Chi Tiết** (`src/services/vietLunarCalendar.ts`, `src/components/tools/LunarDateTool.tsx`, `src/styles/shanshui.css`):
+  - **Đầy đủ thông tin Lịch Vạn Niên chuẩn Việt Nam** cho mọi ngày (1900–2100):
+    - **Mệnh ngày (Ngũ hành Nạp Âm — 60 Lục Thập Hoa Giáp)** (VD: `Thiên Hà Thủy`).
+    - **Ngày Hoàng Đạo / Hắc Đạo & 12 Thần Sát** (chấm xanh lá 🟢 Hoàng đạo / chấm xám ⚫ Hắc đạo ngay trên từng ô lịch tháng & giải thích chi tiết sao chủ).
+    - **Giờ Hoàng Đạo** (đủ 6 khung giờ tốt trong ngày, VD: `Dần (3h-5h), Mão (5h-7h), Tỵ (9h-11h)...`).
+    - **Tuổi xung ngày** (tính chuẩn theo Lục Xung + Ngũ Hành Nạp Âm Tương Khắc), **Tam hợp**, **Lục hợp**, **Hướng xuất hành (Hỷ Thần & Tài Thần)** và **24 Tiết khí** tính theo kinh độ Mặt Trời thiên văn.
+  - **Cập nhật đầy đủ bộ ngày lễ Việt Nam mới nhất 2026**:
+    - Đủ **12 ngày nghỉ lễ hưởng nguyên lương chính thức**, bao gồm ngày nghỉ lễ mới **24/11 — Ngày Văn hóa Việt Nam** (áp dụng từ 2026 theo NQ 28/2026/QH16).
+    - Đủ **30+ ngày lễ kỷ niệm Dương lịch** (Ngày Pháp luật VN `09/11`, Nhà giáo VN `20/11`, Hội Chữ thập đỏ VN `23/11`, QĐND VN `22/12`...) và **15+ ngày lễ truyền thống Âm lịch** (Tết Thường Tân `10/10`, Tết Hạ Nguyên `15/10`, Vía Thần Tài `10/1`, Hàn Thực `3/3`, Vu Lan `15/7`, động tính Đêm Giao Thừa 29/30 Tết...).
+  - Bổ sung thanh chọn nhanh **Tháng / Năm**, nút tiến/lùi từng ngày (`<` `>`), ô lịch hiển thị trực tiếp **Can Chi ngày / Tên ngày lễ**, lấp đầy các ngày đầu/cuối tuần từ tháng liền kề và danh sách **Sự kiện trong tháng** bấm là nhảy tới ngày đó ngay (giữ nguyên ngôn ngữ giao diện tối đồng nhất của Super App).
+
+---
+
 ## [v2.6.0] — 2026-11-29 — Trọn Bộ 10 Tiện Ích Đa Năng (3 Nhóm Đầy Đủ) & Tỷ Giá Spot Thời Gian Thực Chuẩn Ngày/Giờ
 ### 🐛 Sửa lỗi (Fixed)
 - **Trạm Tiện Ích (`TOOLS`) — Chuẩn hóa ngày giờ & giá trị tỷ giá Currency Pro** (`src/services/currencyEngine.ts`, `src/components/CurrencyConverterTool.tsx`):

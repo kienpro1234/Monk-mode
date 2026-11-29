@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Briefcase, Check, Copy, Percent, Plus, TrendingUp, Users, X } from 'lucide-react';
+import { SmartNumberInput } from './SmartNumberInput';
 
 type CalcTab = 'SALARY' | 'SPLIT' | 'COMPOUND' | 'DISCOUNT';
 
@@ -290,12 +291,13 @@ export const SmartCalcTool: React.FC = () => {
                 <label className="zen-label">
                   {salDir === 'GROSS_TO_NET' ? 'Mức lương GROSS (VNĐ)' : 'Mức lương NET thực nhận (VNĐ)'}
                 </label>
-                <input
-                  type="number"
-                  step={500000}
-                  className="zen-input ut-big-num-input"
+                <SmartNumberInput
                   value={salInput}
-                  onChange={(e) => setSalInput(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setSalInput}
+                  min={0}
+                  formatThousands
+                  showZeroShortcuts
+                  className="zen-input ut-big-num-input"
                 />
                 <div className="ut-quick-vals" style={{ marginTop: 6 }}>
                   {[10, 15, 20, 30, 50].map((m) => (
@@ -314,13 +316,12 @@ export const SmartCalcTool: React.FC = () => {
               <div className="ut-grid-2">
                 <div>
                   <label className="zen-label">Số người phụ thuộc</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={dependents}
+                    onChange={setDependents}
                     min={0}
                     max={20}
-                    className="zen-input"
-                    value={dependents}
-                    onChange={(e) => setDependents(Math.max(0, Number(e.target.value) || 0))}
+                    formatThousands={false}
                   />
                 </div>
                 <div>
@@ -378,13 +379,13 @@ export const SmartCalcTool: React.FC = () => {
                   </button>
                 </div>
                 {insMode === 'CUSTOM' && (
-                  <input
-                    type="number"
-                    step={500000}
-                    className="zen-input"
-                    style={{ marginTop: 8 }}
+                  <SmartNumberInput
                     value={customIns}
-                    onChange={(e) => setCustomIns(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={setCustomIns}
+                    min={0}
+                    formatThousands
+                    showZeroShortcuts
+                    style={{ marginTop: 8 }}
                   />
                 )}
               </div>
@@ -471,26 +472,25 @@ export const SmartCalcTool: React.FC = () => {
             </div>
 
             {splitMode === 'EQUAL' ? (
-              <div className="ut-grid-2" style={{ marginTop: 12 }}>
+              <div className="ut-col-stack" style={{ marginTop: 12 }}>
                 <div>
                   <label className="zen-label">Tổng tiền món (VNĐ)</label>
-                  <input
-                    type="number"
-                    step={10000}
-                    className="zen-input"
+                  <SmartNumberInput
                     value={billTotal}
-                    onChange={(e) => setBillTotal(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={setBillTotal}
+                    min={0}
+                    formatThousands
+                    showZeroShortcuts
                   />
                 </div>
                 <div>
                   <label className="zen-label">Số người chia</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={billPeopleCount}
+                    onChange={setBillPeopleCount}
                     min={1}
                     max={50}
-                    className="zen-input"
-                    value={billPeopleCount}
-                    onChange={(e) => setBillPeopleCount(Math.max(1, Number(e.target.value) || 1))}
+                    formatThousands={false}
                   />
                 </div>
               </div>
@@ -509,18 +509,16 @@ export const SmartCalcTool: React.FC = () => {
                       }
                       placeholder={`Người ${idx + 1}`}
                     />
-                    <input
-                      type="number"
-                      step={5000}
-                      className="zen-input"
+                    <SmartNumberInput
                       value={p.itemAmount}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setSplitPeople((prev) =>
-                          prev.map((x) =>
-                            x.id === p.id ? { ...x, itemAmount: Math.max(0, Number(e.target.value) || 0) } : x
-                          )
+                          prev.map((x) => (x.id === p.id ? { ...x, itemAmount: Math.max(0, val) } : x))
                         )
                       }
+                      min={0}
+                      formatThousands
+                      showZeroShortcuts
                     />
                     {splitPeople.length > 1 && (
                       <button
@@ -548,40 +546,39 @@ export const SmartCalcTool: React.FC = () => {
               </div>
             )}
 
-            <div className="ut-grid-3" style={{ marginTop: 14 }}>
+            <div className="ut-grid-2" style={{ marginTop: 14 }}>
               <div>
                 <label className="zen-label">Thuế VAT (%)</label>
-                <input
-                  type="number"
+                <SmartNumberInput
+                  value={billVatPct}
+                  onChange={setBillVatPct}
                   min={0}
                   max={30}
-                  className="zen-input"
-                  value={billVatPct}
-                  onChange={(e) => setBillVatPct(Math.max(0, Number(e.target.value) || 0))}
+                  allowDecimal
+                  formatThousands={false}
                 />
               </div>
               <div>
                 <label className="zen-label">Phí PV / Tip (%)</label>
-                <input
-                  type="number"
+                <SmartNumberInput
+                  value={billTipPct}
+                  onChange={setBillTipPct}
                   min={0}
                   max={30}
-                  className="zen-input"
-                  value={billTipPct}
-                  onChange={(e) => setBillTipPct(Math.max(0, Number(e.target.value) || 0))}
+                  allowDecimal
+                  formatThousands={false}
                 />
               </div>
-              <div>
-                <label className="zen-label">Giảm giá / Voucher (₫)</label>
-                <input
-                  type="number"
-                  step={10000}
-                  min={0}
-                  className="zen-input"
-                  value={billDiscount}
-                  onChange={(e) => setBillDiscount(Math.max(0, Number(e.target.value) || 0))}
-                />
-              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label className="zen-label">Giảm giá / Voucher (VNĐ)</label>
+              <SmartNumberInput
+                value={billDiscount}
+                onChange={setBillDiscount}
+                min={0}
+                formatThousands
+                showZeroShortcuts
+              />
             </div>
           </div>
 
@@ -636,44 +633,46 @@ export const SmartCalcTool: React.FC = () => {
             <div className="ut-col-stack">
               <div>
                 <label className="zen-label">Số tiền gốc ban đầu (VNĐ)</label>
-                <input
-                  type="number"
-                  step={5000000}
-                  className="zen-input"
+                <SmartNumberInput
                   value={compInitial}
-                  onChange={(e) => setCompInitial(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setCompInitial}
+                  min={0}
+                  formatThousands
+                  showZeroShortcuts
                 />
               </div>
               <div>
                 <label className="zen-label">Góp thêm mỗi tháng (VNĐ)</label>
-                <input
-                  type="number"
-                  step={500000}
-                  className="zen-input"
+                <SmartNumberInput
                   value={compMonthly}
-                  onChange={(e) => setCompMonthly(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setCompMonthly}
+                  min={0}
+                  formatThousands
+                  showZeroShortcuts
                 />
               </div>
               <div className="ut-grid-2">
                 <div>
                   <label className="zen-label">Lãi suất kỳ vọng (%/năm)</label>
-                  <input
-                    type="number"
-                    step={0.5}
-                    className="zen-input"
+                  <SmartNumberInput
                     value={compRate}
-                    onChange={(e) => setCompRate(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={setCompRate}
+                    min={0}
+                    max={200}
+                    allowDecimal
+                    formatThousands={false}
+                    suffix="%"
                   />
                 </div>
                 <div>
                   <label className="zen-label">Thời gian tích lũy (năm)</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={compYears}
+                    onChange={setCompYears}
                     min={1}
                     max={40}
-                    className="zen-input"
-                    value={compYears}
-                    onChange={(e) => setCompYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                    formatThousands={false}
+                    suffix="năm"
                   />
                 </div>
               </div>
@@ -746,46 +745,46 @@ export const SmartCalcTool: React.FC = () => {
             <div className="ut-col-stack">
               <div>
                 <label className="zen-label">Giá niêm yết gốc (VNĐ)</label>
-                <input
-                  type="number"
-                  step={100000}
-                  className="zen-input"
+                <SmartNumberInput
                   value={origPrice}
-                  onChange={(e) => setOrigPrice(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setOrigPrice}
+                  min={0}
+                  formatThousands
+                  showZeroShortcuts
                 />
               </div>
               <div className="ut-grid-3">
                 <div>
                   <label className="zen-label">Giảm lần 1 (%)</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={disc1}
+                    onChange={setDisc1}
                     min={0}
                     max={99}
-                    className="zen-input"
-                    value={disc1}
-                    onChange={(e) => setDisc1(Math.max(0, Number(e.target.value) || 0))}
+                    allowDecimal
+                    formatThousands={false}
                   />
                 </div>
                 <div>
                   <label className="zen-label">Voucher chồng (%)</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={disc2}
+                    onChange={setDisc2}
                     min={0}
                     max={99}
-                    className="zen-input"
-                    value={disc2}
-                    onChange={(e) => setDisc2(Math.max(0, Number(e.target.value) || 0))}
+                    allowDecimal
+                    formatThousands={false}
                   />
                 </div>
                 <div>
                   <label className="zen-label">Cộng VAT (%)</label>
-                  <input
-                    type="number"
+                  <SmartNumberInput
+                    value={extraVat}
+                    onChange={setExtraVat}
                     min={0}
                     max={30}
-                    className="zen-input"
-                    value={extraVat}
-                    onChange={(e) => setExtraVat(Math.max(0, Number(e.target.value) || 0))}
+                    allowDecimal
+                    formatThousands={false}
                   />
                 </div>
               </div>
@@ -821,22 +820,24 @@ export const SmartCalcTool: React.FC = () => {
               </div>
               <div>
                 <label className="zen-label">Phí chuyển đổi 0% (%)</label>
-                <input
-                  type="number"
-                  step={0.5}
-                  className="zen-input"
+                <SmartNumberInput
                   value={instFeePct}
-                  onChange={(e) => setInstFeePct(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setInstFeePct}
+                  min={0}
+                  max={50}
+                  allowDecimal
+                  formatThousands={false}
                 />
               </div>
               <div>
                 <label className="zen-label">Lãi vay tín dụng (%/năm)</label>
-                <input
-                  type="number"
-                  step={1}
-                  className="zen-input"
+                <SmartNumberInput
                   value={instAnnualRate}
-                  onChange={(e) => setInstAnnualRate(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={setInstAnnualRate}
+                  min={0}
+                  max={100}
+                  allowDecimal
+                  formatThousands={false}
                 />
               </div>
             </div>

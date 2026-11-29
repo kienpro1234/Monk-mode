@@ -573,6 +573,7 @@ export interface CurrencyToolState {
 
 export type UtilityToolId =
   | 'CURRENCY'
+  | 'PRO_CALC'
   | 'UNIT_CLOCK'
   | 'LUNAR_DATE'
   | 'SMART_CALC'
@@ -582,6 +583,15 @@ export type UtilityToolId =
   | 'QR_IMAGE'
   | 'CHINESE_TOOLS'
   | 'WHEEL';
+
+export interface UtilityCalcHistoryItem {
+  id: string;
+  expression: string;
+  result: string;
+  numericResult: number;
+  note?: string;
+  timestamp: number;
+}
 
 export interface UtilityCountdownItem {
   id: string;
@@ -616,6 +626,7 @@ export interface UtilityWheelPreset {
 export interface ToolsHubData {
   activeToolId: UtilityToolId;
   currency: CurrencyToolState;
+  calcHistory?: UtilityCalcHistoryItem[];
   countdowns?: UtilityCountdownItem[];
   scratchpads?: UtilityScratchpadTab[];
   activeScratchpadId?: string;
