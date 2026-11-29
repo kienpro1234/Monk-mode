@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -6,6 +6,9 @@ import {
   Coffee,
   Image as ImageIcon,
   Lightbulb,
+  Minimize2,
+  PanelLeft,
+  PanelRight,
   Pause,
   PictureInPicture2,
   Play,
@@ -14,6 +17,7 @@ import {
   Timer,
   ToggleLeft,
   ToggleRight,
+  Trash2,
   Upload,
   Volume2,
   Waves,
@@ -24,11 +28,13 @@ import {
   OptimizationCategory,
   OptimizationNoteEntity,
   TodoActivityType,
+  ZoomedPhotoPayload,
 } from '../types/models';
 import { WoodblockSealSvg } from '../components/WoodblockSealSvg';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { formatDurationHM } from '../components/DurationHMInput';
-import { FloatingPipTimerController } from '../utils/floatingPipTimer';
-import { resolveProofImageUrl } from '../services/desktopBridge';
+import { PinnedCornerPosition } from '../components/PinnedCornerPomoWidget';
+import { extractStrikePhotoItems } from '../components/StrikeProofStrip';
 import { ACTIVITY_TYPE_META, ALL_ACTIVITY_TYPES } from '../services/timeAuditEngine';
 import { AmbientSoundMode } from '../utils/soundEngine';
 
@@ -50,6 +56,13 @@ interface FocusChamberViewProps {
   breakSecondsLeft: number | null;
   breakTotalSeconds: number;
   pinnedOptimizationNotes: OptimizationNoteEntity[];
+  pinnedCorner: PinnedCornerPosition;
+  alwaysShowCornerHud: boolean;
+  isPipOpen: boolean;
+  onChangePinnedCorner: (next: PinnedCornerPosition) => void;
+  onToggleAlwaysShowCornerHud: () => void;
+  onMinimizeToCorner: () => void;
+  onTogglePip: () => void;
   onExitFocus: () => void;
   onChangeTimerMode: (mode: 'POMODORO' | 'FLOWTIME') => void;
   onToggleAllowFlowOvertime: () => void;
@@ -74,7 +87,8 @@ interface FocusChamberViewProps {
   onToggleRequiresPhoto: (strikeId: string) => void;
   onOpenProofModal: (strike: DailyStrikeTodoEntity, markCompleteAfterProof: boolean) => void;
   onCompleteStrikeAction: (strike: DailyStrikeTodoEntity) => void;
-  onZoomPhoto: (photo: { uri: string; title: string; caption: string; dateStr: string }) => void;
+  onZoomPhoto: (photo: ZoomedPhotoPayload) => void;
+  onDeleteProofPhoto?: (strikeId: string, photoId?: string, uri?: string) => void;
 }
 
 function formatClockMMSS(secs: number): string {
@@ -106,6 +120,13 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
   breakSecondsLeft,
   breakTotalSeconds,
   pinnedOptimizationNotes,
+  pinnedCorner,
+  alwaysShowCornerHud,
+  isPipOpen,
+  onChangePinnedCorner,
+  onToggleAlwaysShowCornerHud,
+  onMinimizeToCorner,
+  onTogglePip,
   onExitFocus,
   onChangeTimerMode,
   onToggleAllowFlowOvertime,
@@ -126,6 +147,7 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
   onOpenProofModal,
   onCompleteStrikeAction,
   onZoomPhoto,
+  onDeleteProofPhoto,
 }) => {
   const [quickIdeaOpen, setQuickIdeaOpen] = useState(false);
   const [quickIdeaTitle, setQuickIdeaTitle] = useState('');
@@ -133,12 +155,6 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
   const [quickIdeaCategory, setQuickIdeaCategory] =
     useState<OptimizationCategory>('COMBO_TIME_SAVER');
   const [quickIdeaSavedHint, setQuickIdeaSavedHint] = useState('');
-  const [isPipOpen, setIsPipOpen] = useState(false);
-
-  const pipControllerRef = useRef<FloatingPipTimerController | null>(null);
-  if (!pipControllerRef.current) {
-    pipControllerRef.current = new FloatingPipTimerController();
-  }
 
   const elapsedSeconds =
     timerMode === 'FLOWTIME'
@@ -165,65 +181,31 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
           100,
           Math.round(((pomoTotalSeconds - pomoSecondsLeft) / Math.max(1, pomoTotalSeconds)) * 100)
         );
-  const pipSubText = isOvertime
-    ? `Tổng ${formatDurationHM(elapsedActualMins)} (vượt giờ)`
-    : timerMode === 'FLOWTIME'
-    ? `Đã chạy ${formatDurationHM(elapsedActualMins)}`
-    : `${elapsedActualMins}p / ${pomoSelectedMins}p`;
 
-  const pipSnapshot = {
-    strikeTitle: focusedStrike.title,
-    mode: timerMode,
-    running: pomoRunning,
-    isOvertime,
-    clockText,
-    subText: pipSubText,
-    progressPct,
-  };
+  const isPinnedLeft = pinnedCorner.endsWith('left');
+  const verticalPrefix = pinnedCorner.startsWith('top') ? 'top' : 'bottom';
 
-  useEffect(() => {
-    if (isPipOpen && pipControllerRef.current) {
-      pipControllerRef.current.setCallbacks({
-        onToggleRun,
-        onExtend10: () => onExtendPomoMinutes(10),
-        onFinishSession: onFinishActualSession,
-        onClosed: () => setIsPipOpen(false),
-      });
-      pipControllerRef.current.update(pipSnapshot);
-    }
-  });
-
-  useEffect(() => {
-    return () => {
-      pipControllerRef.current?.close();
-    };
-  }, []);
-
-  const handleTogglePip = async () => {
-    const ctrl = pipControllerRef.current;
-    if (!ctrl) return;
-    if (ctrl.isOpen()) {
-      ctrl.close();
-      setIsPipOpen(false);
-      return;
-    }
-    const ok = await ctrl.open(pipSnapshot, {
-      onToggleRun,
-      onExtend10: () => onExtendPomoMinutes(10),
-      onFinishSession: onFinishActualSession,
-      onClosed: () => setIsPipOpen(false),
-    });
-    setIsPipOpen(ok);
-  };
   return (
     <div className="zen-card single-task-focus-chamber">
       <div className="focus-chamber-topbar">
-        <button type="button" className="zen-btn zen-btn-outline" onClick={onExitFocus}>
-          <ArrowLeft size={16} />
-          <span>Quay Lại Danh Sách Todo</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="zen-btn zen-btn-seal"
+            onClick={onMinimizeToCorner}
+            title="Thu nhỏ Phòng Tập Trung — đồng hồ Pomodoro VẪN CHẠY và dính cố định ở góc màn hình để bạn xem các tab khác"
+          >
+            <Minimize2 size={15} />
+            <span>📌 Thu Nhỏ Ra Góc {isPinnedLeft ? 'Trái' : 'Phải'} (Giữ Pomo Chạy)</span>
+          </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button type="button" className="zen-btn zen-btn-outline" onClick={onExitFocus}>
+            <ArrowLeft size={16} />
+            <span>Dừng &amp; Lưu Tạm</span>
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span className="zen-tag-red">CHẾ ĐỘ TẬP TRUNG ĐƠN NHIỆM (SINGLE-TASK FOCUS)</span>
           <span className="time-window-pill">
             {focusIsSideQuest ? '' : '⛰️ '}
@@ -276,7 +258,7 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
 
           {/* Interactive Timestamp-Anchored Pomodoro & Flowtime 2.0 Arena */}
           <div className="focus-pomodoro-arena">
-            {/* Focus 2.0 Mode Switcher + Floating PiP Widget Toggle */}
+            {/* Focus 2.0 Mode Switcher + Pinned Left/Right Corner & Floating PiP Controls */}
             <div className="focus-mode-bar">
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
@@ -299,15 +281,41 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
                 </button>
               </div>
 
-              <button
-                type="button"
-                className={`pomo-preset-btn ${isPipOpen ? 'active' : ''}`}
-                onClick={() => void handleTogglePip()}
-                title="Bật đồng hồ mini nổi luôn ở góc màn hình khi chuyển sang app/tab khác"
-              >
-                <PictureInPicture2 size={13} style={{ display: 'inline', marginRight: 4 }} />
-                {isPipOpen ? 'Đang Mở Đồng Hồ Nổi' : '📌 Đồng Hồ Nổi Góc Màn Hình'}
-              </button>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`pomo-preset-btn ${alwaysShowCornerHud && isPinnedLeft ? 'active' : ''}`}
+                  onClick={() => {
+                    onChangePinnedCorner(`${verticalPrefix}-left` as PinnedCornerPosition);
+                    if (!alwaysShowCornerHud) onToggleAlwaysShowCornerHud();
+                  }}
+                  title="Ghim đồng hồ Pomodoro dính cố định ở GÓC TRÁI màn hình"
+                >
+                  <PanelLeft size={13} style={{ display: 'inline', marginRight: 4 }} />
+                  Góc Trái
+                </button>
+                <button
+                  type="button"
+                  className={`pomo-preset-btn ${alwaysShowCornerHud && !isPinnedLeft ? 'active' : ''}`}
+                  onClick={() => {
+                    onChangePinnedCorner(`${verticalPrefix}-right` as PinnedCornerPosition);
+                    if (!alwaysShowCornerHud) onToggleAlwaysShowCornerHud();
+                  }}
+                  title="Ghim đồng hồ Pomodoro dính cố định ở GÓC PHẢI màn hình"
+                >
+                  <PanelRight size={13} style={{ display: 'inline', marginRight: 4 }} />
+                  Góc Phải
+                </button>
+                <button
+                  type="button"
+                  className={`pomo-preset-btn ${isPipOpen ? 'active' : ''}`}
+                  onClick={onTogglePip}
+                  title="Bật cửa sổ mini luôn nổi đè lên mọi app Windows khác (Chrome, VS Code, PDF...)"
+                >
+                  <PictureInPicture2 size={13} style={{ display: 'inline', marginRight: 4 }} />
+                  {isPipOpen ? 'Đang Nổi Ngoài Windows' : '🪟 Nổi Ngoài Desktop'}
+                </button>
+              </div>
             </div>
 
             {timerMode === 'POMODORO' && (
@@ -611,11 +619,11 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
 
             {quickIdeaOpen && (
               <div className="focus-quick-opt-form">
-                <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 8 }}>
-                  <input
-                    type="text"
-                    className="zen-input"
-                    placeholder="Tên mẹo / ý tưởng (VD: Nghỉ giữa hiệp thì nhẩm 5 từ tiếng Trung)..."
+                <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 8, alignItems: 'start' }}>
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={4}
+                    placeholder="Tên mẹo / ý tưởng (Enter để xuống dòng)..."
                     value={quickIdeaTitle}
                     onChange={(e) => setQuickIdeaTitle(e.target.value)}
                   />
@@ -639,9 +647,9 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
                   onChange={(e) => setQuickIdeaContent(e.target.value)}
                 />
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input
-                    type="text"
-                    className="zen-input"
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={3}
                     style={{ flex: 1 }}
                     placeholder="Tiết kiệm được gì? (VD: Tiết kiệm 30p/ngày)"
                     value={quickIdeaSavedHint}
@@ -730,8 +738,8 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
 
             <p className="zen-muted-text" style={{ fontSize: 13, marginTop: 6 }}>
               {focusedStrike.requiresPhoto
-                ? 'Nhiệm vụ này đang BẬT yêu cầu ảnh bằng chứng. Bạn có thể thoải mái tải ảnh từ máy tính, kéo thả hoặc bấm Ctrl+V dán ảnh chụp màn hình.'
-                : 'Nhiệm vụ này đang TẮT bắt buộc ảnh. Bạn vẫn có thể tải ảnh lên bất cứ lúc nào nếu muốn lưu kỷ niệm nỗ lực vào Tàng Kinh Các.'}
+                ? 'Nhiệm vụ này đang BẬT yêu cầu ảnh bằng chứng. Bạn có thể chọn nhiều ảnh cùng lúc, kéo thả nhiều ảnh hoặc nhấn Ctrl+V nhiều lần — giữ nguyên 100% tỉ lệ ảnh gốc.'
+                : 'Nhiệm vụ này đang TẮT bắt buộc ảnh. Bạn vẫn có thể tải nhiều ảnh lên bất cứ lúc nào để lưu kỷ niệm nỗ lực vào Tàng Kinh Các.'}
             </p>
 
             <button
@@ -741,68 +749,59 @@ export const FocusChamberView: React.FC<FocusChamberViewProps> = ({
               onClick={() => onOpenProofModal(focusedStrike, false)}
             >
               <Upload size={17} />
-              <span>Tải Ảnh Bằng Chứng Lên (Chọn File / Kéo Thả / Dán Ctrl+V)</span>
+              <span>Tải Nhiều Ảnh Bằng Chứng Lên (Chọn Nhiều File / Kéo Thả / Dán Ctrl+V)</span>
             </button>
 
             <div className="focus-uploaded-photos-list" style={{ marginTop: 16 }}>
-              {focusedStrike.proofPhotosList && focusedStrike.proofPhotosList.length > 0 ? (
-                focusedStrike.proofPhotosList.map((p, idx) => {
-                  const imgSrc = resolveProofImageUrl(p.uri);
+              {(() => {
+                const strikePhotos = extractStrikePhotoItems(focusedStrike);
+                if (strikePhotos.length === 0) {
                   return (
-                    <div key={p.id} className="focus-photo-item">
-                      <img
-                        src={imgSrc}
-                        alt={p.caption}
-                        onClick={() =>
-                          onZoomPhoto({
-                            uri: imgSrc,
-                            title: focusedStrike.title,
-                            caption: p.caption,
-                            dateStr: new Date(p.capturedAt).toLocaleString('vi-VN'),
-                          })
-                        }
-                        style={{ cursor: 'pointer' }}
-                      />
-                      <div className="focus-photo-meta">
-                        <strong>
-                          Ảnh #{idx + 1} &bull; {new Date(p.capturedAt).toLocaleTimeString('vi-VN')}
-                        </strong>
-                        <p>“{p.caption}”</p>
-                      </div>
+                    <div className="focus-no-photo-box">
+                      <ImageIcon size={28} color="#9E9A8E" />
+                      <span>Chưa có ảnh bằng chứng nào cho nhiệm vụ này.</span>
                     </div>
                   );
-                })
-              ) : focusedStrike.proofPhotoUri ? (
-                (() => {
-                  const imgSrc = resolveProofImageUrl(focusedStrike.proofPhotoUri);
-                  return (
-                    <div className="focus-photo-item">
-                      <img
-                        src={imgSrc}
-                        alt={focusedStrike.title}
-                        onClick={() =>
-                          onZoomPhoto({
-                            uri: imgSrc,
-                            title: focusedStrike.title,
-                            caption: focusedStrike.proofPhotoCaption || focusedStrike.title,
-                            dateStr: focusedStrike.date,
-                          })
-                        }
-                        style={{ cursor: 'pointer' }}
-                      />
-                      <div className="focus-photo-meta">
-                        <strong>Ảnh bằng chứng đã nghiệm thu</strong>
-                        <p>{focusedStrike.proofPhotoCaption || focusedStrike.title}</p>
-                      </div>
+                }
+                return strikePhotos.map((p, idx) => (
+                  <div key={p.id || `${idx}`} className="focus-photo-item">
+                    <img
+                      src={p.uri}
+                      alt={p.caption}
+                      onClick={() =>
+                        onZoomPhoto({
+                          uri: p.uri,
+                          title: p.title,
+                          caption: p.caption,
+                          dateStr: p.dateStr,
+                          strikeId: focusedStrike.id,
+                          photoId: p.id,
+                          items: strikePhotos,
+                          activeIndex: idx,
+                        })
+                      }
+                      style={{ cursor: 'pointer' }}
+                    />
+                    <div className="focus-photo-meta" style={{ flex: 1, minWidth: 0 }}>
+                      <strong>
+                        Ảnh #{idx + 1} / {strikePhotos.length} &bull; {p.dateStr}
+                      </strong>
+                      <p>“{p.caption}”</p>
                     </div>
-                  );
-                })()
-              ) : (
-                <div className="focus-no-photo-box">
-                  <ImageIcon size={28} color="#9E9A8E" />
-                  <span>Chưa có ảnh bằng chứng nào cho nhiệm vụ này.</span>
-                </div>
-              )}
+                    {onDeleteProofPhoto && (
+                      <button
+                        type="button"
+                        className="zen-btn zen-btn-ghost"
+                        style={{ padding: '4px 6px', color: '#ff8a80', flexShrink: 0 }}
+                        onClick={() => onDeleteProofPhoto(focusedStrike.id, p.id, p.uri)}
+                        title="Xóa ảnh bằng chứng này"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                ));
+              })()}
             </div>
           </div>
 

@@ -50,7 +50,7 @@ interface GoalsHubViewProps {
   onGoToAISchedule: () => void;
 }
 
-export const GoalsHubView: React.FC<GoalsHubViewProps> = ({
+export const GoalsHubView: React.FC<GoalsHubViewProps> = React.memo(({
   peakGoals,
   nowTick,
   todayStr,
@@ -240,6 +240,12 @@ export const GoalsHubView: React.FC<GoalsHubViewProps> = ({
                   <div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span className="zen-tag-red">NGỌN NÚI #{idx + 1}</span>
+                      {!goal.isCompleted && stats.pendingCount > 0 && (
+                        <span className="urgent-inline-badge is-red">
+                          <span className="urgent-ping-dot is-red" />
+                          Còn {stats.pendingCount} việc chờ
+                        </span>
+                      )}
                       {todaySlotTimes.length > 0 && (
                         <span className="today-schedule-badge">
                           🎯 LỊCH HÔM NAY: {todaySlotTimes.join(', ')}
@@ -397,4 +403,4 @@ export const GoalsHubView: React.FC<GoalsHubViewProps> = ({
       )}
     </section>
   );
-};
+});

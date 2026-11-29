@@ -24,19 +24,31 @@ import {
   ToggleRight,
   Trash2,
 } from 'lucide-react';
-import { MonkDatabaseSchema, MountainLawConfig, WorkShiftMode } from '../types/models';
+import {
+  MonkDatabaseSchema,
+  MountainLawConfig,
+  ViolationRootCause,
+  WorkShiftMode,
+} from '../types/models';
 import {
   LawFinding,
   MOUNTAIN_LAWS,
+  VIOLATION_ROOT_CAUSE_META,
   VIOLATION_TYPE_LABELS,
+  computeAllRitualNeglectStats,
+  computeHistoricalLongestStreak,
   getRitualDayEvaluation,
   getShiftEndOfDayMs,
   isRestDay,
+  isSurvivalDay,
   shiftDateStr,
 } from '../services/mountainLaws';
 import { getPreWorkLockWindow } from '../services/aiSchedulePlanner';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
+import { TimeHMInput } from '../components/TimeHMInput';
 import { DisciplineHeatmap } from './DisciplineHeatmap';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import { ViolationLedgerList } from '../components/ViolationLedgerList';
 
 type LawsSubTab = 'RULES' | 'HEATMAP' | 'REST_DAYS' | 'SHIFT_RECORDS';
 
@@ -62,16 +74,27 @@ interface LawsViewProps {
   }) => void;
   onToggleLaw: (key: keyof MountainLawConfig) => void;
   onChangeRitualThresholdPct: (pct: number) => void;
+  onToggleRitualNeglectLaw?: () => void;
+  onChangeRitualMaxConsecutiveMisses?: (limit: number) => void;
   onToggleRitualItem: (groupId: string, itemId: string) => void;
   onGoToRitualsTab: () => void;
   onSelectGoal: (goalId: string) => void;
+  onOpenReflectionJournal?: () => void;
   onGoToAIScheduleTab: () => void;
   onRegisterRestDay: (dateStr: string, reason: string) => void;
   onCancelRestDay: (dateStr: string) => void;
   onChangeMaxMonthlyRestDays: (cap: number) => void;
+  onActivateSurvivalDay: (dateStr: string, reason: string) => void;
+  onCancelSurvivalDay: (dateStr: string) => void;
+  onChangeMaxMonthlySurvivalDays: (cap: number) => void;
+  onUpdateViolationPostMortem: (
+    violationId: string,
+    rootCause: ViolationRootCause,
+    postMortemNote?: string
+  ) => void;
 }
 
-export const LawsView: React.FC<LawsViewProps> = ({
+export const LawsView: React.FC<LawsViewProps> = React.memo(({
   db,
   todayStr,
   nowTick,
@@ -88,23 +111,33 @@ export const LawsView: React.FC<LawsViewProps> = ({
   onUpdateShiftConfig,
   onToggleLaw,
   onChangeRitualThresholdPct,
+  onToggleRitualNeglectLaw,
+  onChangeRitualMaxConsecutiveMisses,
   onToggleRitualItem,
   onGoToRitualsTab,
   onSelectGoal,
+  onOpenReflectionJournal,
   onGoToAIScheduleTab,
   onRegisterRestDay,
   onCancelRestDay,
   onChangeMaxMonthlyRestDays,
+  onActivateSurvivalDay,
+  onCancelSurvivalDay,
+  onChangeMaxMonthlySurvivalDays,
+  onUpdateViolationPostMortem,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<LawsSubTab>('RULES');
   const tomorrowStr = useMemo(() => shiftDateStr(todayStr, 1), [todayStr]);
   const [restDateDraft, setRestDateDraft] = useState<string>(tomorrowStr);
   const [restReasonDraft, setRestReasonDraft] = useState<string>('');
+  const [survivalReasonDraft, setSurvivalReasonDraft] = useState<string>('');
   const [expandedAuditCards, setExpandedAuditCards] = useState<Record<string, boolean>>({});
-  const [expandedViolationDetails, setExpandedViolationDetails] = useState<Record<string, boolean>>({});
 
   const maxMonthlyRest = lawConfig.maxMonthlyRestDays ?? 2;
+  const maxMonthlySurvival = lawConfig.maxMonthlySurvivalDays ?? 4;
   const ritualThresholdPct = lawConfig.ritualPassThresholdPct ?? 70;
+  const ritualNeglectEnabled = lawConfig.ritualNeglectLawEnabled !== false;
+  const ritualMaxMisses = Math.max(2, Math.min(14, Math.round(lawConfig.ritualMaxConsecutiveMisses ?? 3)));
   const dayLockPreview = useMemo(() => getPreWorkLockWindow(dayShiftStartTime, 8 * 60), [dayShiftStartTime]);
   const nightLockPreview = useMemo(() => getPreWorkLockWindow(nightShiftStartTime, 19 * 60), [nightShiftStartTime]);
   const targetMonthPrefix = (restDateDraft || todayStr).slice(0, 7);
@@ -113,6 +146,16 @@ export const LawsView: React.FC<LawsViewProps> = ({
   const todayRitualSummary = useMemo(
     () => getRitualDayEvaluation(db, todayStr, lawConfig),
     [db, todayStr, lawConfig]
+  );
+
+  const ritualNeglectSummary = useMemo(
+    () => computeAllRitualNeglectStats(db, todayStr, lawConfig),
+    [db, todayStr, lawConfig]
+  );
+
+  const longestStreak = useMemo(
+    () => computeHistoricalLongestStreak(db),
+    [db.session.longestStreak, db.session.currentStreak, db.violations]
   );
 
   const restDaysList = useMemo(() => {
@@ -132,8 +175,45 @@ export const LawsView: React.FC<LawsViewProps> = ({
   }, [lawConfig]);
 
   const isTodayRestRegistered = isRestDay(db, todayStr, lawConfig);
+  const isTodaySurvivalRegistered = isSurvivalDay(db, todayStr, lawConfig);
+  const survivalDaysList = useMemo(() => {
+    return [...(db.session.survivalDays || [])].sort((a, b) => b.date.localeCompare(a.date));
+  }, [db.session.survivalDays]);
+  const usedSurvivalThisMonth = useMemo(() => {
+    return survivalDaysList.filter((s) => s.date.startsWith(currentMonthPrefix)).length;
+  }, [survivalDaysList, currentMonthPrefix]);
+
+  const postMortemSummary = useMemo(() => {
+    const monthly = db.violations.filter((v) => v.date.startsWith(currentMonthPrefix));
+    const sourceList = monthly.length > 0 ? monthly : db.violations;
+    const counts = new Map<ViolationRootCause, number>();
+    let taggedCount = 0;
+    for (const v of sourceList) {
+      if (v.rootCause) {
+        taggedCount++;
+        counts.set(v.rootCause, (counts.get(v.rootCause) || 0) + 1);
+      }
+    }
+    const ranked = Array.from(counts.entries())
+      .map(([cause, count]) => ({
+        cause,
+        count,
+        pct: taggedCount > 0 ? Math.round((count / taggedCount) * 100) : 0,
+        meta: VIOLATION_ROOT_CAUSE_META[cause],
+      }))
+      .sort((a, b) => b.count - a.count);
+    return {
+      isCurrentMonth: monthly.length > 0,
+      totalCount: sourceList.length,
+      taggedCount,
+      ranked,
+    };
+  }, [db.violations, currentMonthPrefix]);
+
   const todayCutoffMs = getShiftEndOfDayMs(todayStr, activeShiftMode, nightShiftStartTime);
   const canRegisterToday = nowTick < todayCutoffMs && !isTodayRestRegistered;
+  const canActivateSurvivalToday =
+    nowTick < todayCutoffMs && !isTodayRestRegistered && !isTodaySurvivalRegistered;
 
   return (
     <section className="module-block">
@@ -228,7 +308,7 @@ export const LawsView: React.FC<LawsViewProps> = ({
               <span className="laws-subtab-name">Bản Đồ Nhiệt Kỷ Luật</span>
             </div>
             <span className="laws-subtab-pill pill-ok">
-              Streak {db.session.currentStreak} ngày
+              Streak {db.session.currentStreak}d • 🏆 Kỷ lục {longestStreak}d
             </span>
           </button>
 
@@ -241,10 +321,10 @@ export const LawsView: React.FC<LawsViewProps> = ({
           >
             <div className="laws-subtab-top">
               <Coffee size={16} />
-              <span className="laws-subtab-name">Thẻ Ngày Nghỉ Phép</span>
+              <span className="laws-subtab-name">Nghỉ Phép &amp; Ngày Sinh Tồn</span>
             </div>
             <span className="laws-subtab-pill pill-gold">
-              {usedThisMonth}/{maxMonthlyRest} thẻ tháng {currentMonthPrefix.slice(5)}
+              Nghỉ {usedThisMonth}/{maxMonthlyRest} &bull; Sinh tồn {usedSurvivalThisMonth}/{maxMonthlySurvival}
             </span>
           </button>
 
@@ -339,8 +419,10 @@ export const LawsView: React.FC<LawsViewProps> = ({
                   <div className="law-audit-pending-list">
                     <div className="law-audit-summary-alert">
                       <span>
-                        ⚠️ Nếu kết thúc ngày ngay lúc này, hệ thống sẽ tính{' '}
-                        <strong style={{ color: '#ffab91' }}>+{todayLawPreview.length} lần vi phạm</strong>{' '}
+                        ⚠️ Nếu kết thúc ngày ngay lúc này, hệ thống sẽ gộp thành{' '}
+                        <strong style={{ color: '#ffab91' }}>
+                          1 lần vi phạm ({todayLawPreview.length} lỗi trong ngày)
+                        </strong>{' '}
                         cho các nghĩa vụ chưa đạt chuẩn dưới đây:
                       </span>
                     </div>
@@ -440,6 +522,56 @@ export const LawsView: React.FC<LawsViewProps> = ({
                         );
                       }
 
+                      if (item.lawId === 'LAW_RITUAL_NEGLECT' && item.neglectAtRiskItems) {
+                        return (
+                          <div key={cardKey} className="law-audit-card is-ritual-neglect">
+                            <div className="law-audit-card-top">
+                              <div className="law-audit-card-title-row">
+                                <span className="violation-severe-badge">
+                                  LUẬT 2B • SẮP VI PHẠM DO BỎ SÓT LẶP LẠI
+                                </span>
+                                <strong style={{ color: '#ffebee', fontSize: 14.5 }}>
+                                  🚨 {item.neglectAtRiskItems.length} bước Nghi Thức đang ở mốc cuối — 1 lần nữa không làm sẽ tính vi phạm!
+                                </strong>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="zen-btn zen-btn-outline"
+                                style={{ padding: '4px 10px', fontSize: 12, borderColor: '#ff8a80', color: '#ffab91' }}
+                                onClick={onGoToRitualsTab}
+                              >
+                                <Flame size={13} /> Mở Bảng Nghi Thức <ArrowRight size={12} />
+                              </button>
+                            </div>
+
+                            <div className="audit-neglect-items-list">
+                              {item.neglectAtRiskItems.map((ni) => (
+                                <button
+                                  key={ni.itemId}
+                                  type="button"
+                                  className="audit-neglect-quick-row"
+                                  onClick={() => onToggleRitualItem(ni.groupId, ni.itemId)}
+                                  title="Bấm để tích hoàn thành cứu chuỗi ngay"
+                                >
+                                  <Square size={15} color="#ff8a80" style={{ flexShrink: 0 }} />
+                                  <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                                    <div style={{ fontWeight: 700, color: '#ffebee', fontSize: 13 }}>
+                                      {ni.title}
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: '#ffab91' }}>
+                                      {ni.groupTitle.replace(/^[^\p{L}\p{N}]+/u, '').trim()} • Đã bỏ{' '}
+                                      {ni.missedInCurrentCycle}/{ni.violationThreshold} lần — 1 lần nữa không làm, thì sẽ tính là vi phạm!
+                                    </div>
+                                  </div>
+                                  <span className="audit-neglect-rescue-cta">✓ Cứu ngay</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      }
+
                       if (item.lawId === 'LAW_EMPTY_DAY' && item.emptyDayGoals) {
                         return (
                           <div key={cardKey} className="law-audit-card is-empty-day">
@@ -535,6 +667,16 @@ export const LawsView: React.FC<LawsViewProps> = ({
                               <span className="zen-tag-red">{VIOLATION_TYPE_LABELS[item.type]}</span>
                               <strong style={{ color: '#F6F4EE', fontSize: 14 }}>{item.reason}</strong>
                             </div>
+                            {item.type === 'MISSED_JOURNAL' && onOpenReflectionJournal && (
+                              <button
+                                type="button"
+                                className="zen-btn zen-btn-seal"
+                                style={{ padding: '5px 11px', fontSize: 12 }}
+                                onClick={onOpenReflectionJournal}
+                              >
+                                ✍️ Viết Tự Vấn Ngay <ArrowRight size={12} />
+                              </button>
+                            )}
                           </div>
                           {item.details.length > 0 && (
                             <div className="violation-details-chips-grid" style={{ marginTop: 8 }}>
@@ -648,29 +790,87 @@ export const LawsView: React.FC<LawsViewProps> = ({
                         </div>
 
                         {law.id === 'LAW_RITUAL' && (
-                          <div className="law-ritual-threshold-control">
-                            <div>
-                              <strong style={{ color: '#f0c878', fontSize: 12.5 }}>
-                                🎯 Ngưỡng đạt chuẩn Nghi Thức mỗi ngày:
-                              </strong>
-                              <div style={{ fontSize: 11.5, color: '#b8b4a9', marginTop: 2 }}>
-                                Đạt tối thiểu {ritualThresholdPct}% ({todayRitualSummary.requiredCount}/
-                                {todayRitualSummary.totalCount || '—'} bước hôm nay)
+                          <>
+                            <div className="law-ritual-threshold-control">
+                              <div>
+                                <strong style={{ color: '#f0c878', fontSize: 12.5 }}>
+                                  🎯 Ngưỡng đạt chuẩn Nghi Thức mỗi ngày (Luật 2A):
+                                </strong>
+                                <div style={{ fontSize: 11.5, color: '#b8b4a9', marginTop: 2 }}>
+                                  Đạt tối thiểu {ritualThresholdPct}% ({todayRitualSummary.requiredCount}/
+                                  {todayRitualSummary.totalCount || '—'} bước hôm nay)
+                                </div>
+                              </div>
+                              <select
+                                className="zen-input"
+                                style={{ padding: '5px 10px', fontSize: 12.5 }}
+                                value={ritualThresholdPct}
+                                onChange={(e) => onChangeRitualThresholdPct(Number(e.target.value))}
+                              >
+                                <option value={70}>≥ 70% (&gt;69% — Chuẩn Khoa Học UCL, khuyên dùng)</option>
+                                <option value={75}>≥ 75% (Kỷ luật khá cao)</option>
+                                <option value={80}>≥ 80% (Kỷ luật nghiêm khắc)</option>
+                                <option value={85}>≥ 85% (Gần như hoàn hảo)</option>
+                                <option value={100}>100% (Tuyệt đối không sót bước nào)</option>
+                              </select>
+                            </div>
+
+                            <div className="law-ritual-threshold-control" style={{ marginTop: 8 }}>
+                              <div style={{ flex: 1, minWidth: 200 }}>
+                                <strong style={{ color: '#ffab91', fontSize: 12.5 }}>
+                                  🔁 Chống né tránh lặp lại từng checkbox (Luật 2B):
+                                </strong>
+                                <div style={{ fontSize: 11.5, color: '#b8b4a9', marginTop: 2 }}>
+                                  {ritualNeglectEnabled
+                                    ? `Bỏ sót 1 bước ${ritualMaxMisses - 1} lần liên tiếp sẽ cảnh báo đỏ "1 lần nữa không làm sẽ tính vi phạm!", lần thứ ${ritualMaxMisses} tính VI PHẠM.${
+                                        ritualNeglectSummary.willViolateTodayItems.length > 0
+                                          ? ` (Hiện có ${ritualNeglectSummary.willViolateTodayItems.length} bước sắp vi phạm!)`
+                                          : ''
+                                      }`
+                                    : 'Đang tắt — vẫn ghi nhận lịch sử bỏ sót nhưng không tính vi phạm riêng.'}
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                {onToggleRitualNeglectLaw && (
+                                  <button
+                                    type="button"
+                                    className={`pow-toggle-switch ${ritualNeglectEnabled ? 'on' : 'off'}`}
+                                    style={{ padding: '4px 10px', fontSize: 11.5 }}
+                                    onClick={onToggleRitualNeglectLaw}
+                                  >
+                                    {ritualNeglectEnabled ? (
+                                      <>
+                                        <ToggleRight size={17} color="#66bb6a" />
+                                        <span>BẬT</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ToggleLeft size={17} color="#B8B4A9" />
+                                        <span>TẮT</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                {onChangeRitualMaxConsecutiveMisses && (
+                                  <select
+                                    className="zen-input"
+                                    style={{ padding: '5px 10px', fontSize: 12 }}
+                                    value={ritualMaxMisses}
+                                    disabled={!ritualNeglectEnabled}
+                                    onChange={(e) =>
+                                      onChangeRitualMaxConsecutiveMisses(Number(e.target.value))
+                                    }
+                                  >
+                                    <option value={2}>Quá 2 lần bỏ liên tiếp (Cảnh báo ở lần 1)</option>
+                                    <option value={3}>Quá 3 lần bỏ liên tiếp (Khuyên dùng • Cảnh báo ở lần 2)</option>
+                                    <option value={4}>Quá 4 lần bỏ liên tiếp (Cảnh báo ở lần 3)</option>
+                                    <option value={5}>Quá 5 lần bỏ liên tiếp (Cảnh báo ở lần 4)</option>
+                                    <option value={7}>Quá 7 lần bỏ liên tiếp (Cảnh báo ở lần 6)</option>
+                                  </select>
+                                )}
                               </div>
                             </div>
-                            <select
-                              className="zen-input"
-                              style={{ padding: '5px 10px', fontSize: 12.5 }}
-                              value={ritualThresholdPct}
-                              onChange={(e) => onChangeRitualThresholdPct(Number(e.target.value))}
-                            >
-                              <option value={70}>≥ 70% (&gt;69% — Chuẩn Khoa Học UCL, khuyên dùng)</option>
-                              <option value={75}>≥ 75% (Kỷ luật khá cao)</option>
-                              <option value={80}>≥ 80% (Kỷ luật nghiêm khắc)</option>
-                              <option value={85}>≥ 85% (Gần như hoàn hảo)</option>
-                              <option value={100}>100% (Tuyệt đối không sót bước nào)</option>
-                            </select>
-                          </div>
+                          </>
                         )}
                       </div>
 
@@ -787,11 +987,11 @@ export const LawsView: React.FC<LawsViewProps> = ({
                   />
                 </div>
 
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={4}
                   style={{ flex: 1, minWidth: 220 }}
-                  placeholder="Lý do xin nghỉ có phép (VD: Ốm mệt, Về quê thăm gia đình, Phục hồi sức khỏe...)"
+                  placeholder="Lý do xin nghỉ có phép (Enter để xuống dòng)..."
                   value={restReasonDraft}
                   onChange={(e) => setRestReasonDraft(e.target.value)}
                 />
@@ -850,6 +1050,111 @@ export const LawsView: React.FC<LawsViewProps> = ({
                   hợp lệ trước giờ chốt sổ.
                 </p>
               )}
+
+              {/* SURVIVAL DAY / MINIMUM VIABLE DAY (MVD) PANEL */}
+              <div className="survival-day-panel-card">
+                <div className="shift-card-header" style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <ShieldCheck size={20} color="#ffb74d" />
+                    <div>
+                      <strong style={{ fontSize: 15.5, color: '#F6F4EE' }}>
+                        🛡️ Chế Độ Ngày Sinh Tồn (Minimum Viable Day — MVD)
+                      </strong>
+                      <div style={{ fontSize: 12.5, color: '#d0ccc0', marginTop: 2 }}>
+                        Khi tăng ca 12 tiếng kiệt sức hoặc hết thẻ nghỉ phép: hạ chuẩn hôm nay xuống chỉ còn{' '}
+                        <strong style={{ color: '#ffb74d' }}>≥ 15p tập trung (hoặc 1 Todo xong)</strong> +{' '}
+                        <strong style={{ color: '#ffb74d' }}>≥ 50% Nghi Thức</strong> để không gãy chuỗi bỏ cuộc!
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="pomo-pill">
+                      Đã dùng tháng {currentMonthPrefix}: {usedSurvivalThisMonth}/{maxMonthlySurvival} thẻ
+                    </span>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#B8B4A9' }}>
+                      <span>Hạn ngạch/tháng:</span>
+                      <select
+                        className="zen-input"
+                        style={{ padding: '4px 8px', fontSize: 12 }}
+                        value={maxMonthlySurvival}
+                        onChange={(e) => onChangeMaxMonthlySurvivalDays(Number(e.target.value))}
+                      >
+                        <option value={0}>0 (Tắt MVD)</option>
+                        <option value={2}>2 thẻ</option>
+                        <option value={4}>4 thẻ (Khuyên dùng)</option>
+                        <option value={6}>6 thẻ</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                {isTodaySurvivalRegistered ? (
+                  <div className="survival-active-strip">
+                    <span>
+                      🛡️ Hôm nay ({todayStr}) đang ở chế độ <strong>Ngày Sinh Tồn (MVD)</strong>! Đạt ≥15p tập trung + ≥50% Nghi thức là giữ trọn Streak.
+                    </span>
+                    {nowTick < todayCutoffMs && (
+                      <button
+                        type="button"
+                        className="zen-btn zen-btn-ghost"
+                        style={{ fontSize: 12, color: '#ff8a80' }}
+                        onClick={() => onCancelSurvivalDay(todayStr)}
+                      >
+                        <Trash2 size={13} /> Hủy chế độ Sinh Tồn
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <AutoGrowTextarea
+                      minRows={1}
+                      maxRows={4}
+                      style={{ flex: 1, minWidth: 220 }}
+                      placeholder="Lý do cần Ngày Sinh Tồn hôm nay (Enter để xuống dòng)..."
+                      value={survivalReasonDraft}
+                      onChange={(e) => setSurvivalReasonDraft(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="zen-btn zen-btn-outline"
+                      style={{ borderColor: '#ffb74d', color: '#ffb74d' }}
+                      disabled={
+                        !canActivateSurvivalToday ||
+                        maxMonthlySurvival === 0 ||
+                        usedSurvivalThisMonth >= maxMonthlySurvival
+                      }
+                      onClick={() => {
+                        onActivateSurvivalDay(
+                          todayStr,
+                          survivalReasonDraft.trim() || 'Ngày bận rộn / tăng ca giữ nhịp tối thiểu'
+                        );
+                        setSurvivalReasonDraft('');
+                      }}
+                    >
+                      <Flame size={15} />
+                      <span>
+                        {isTodayRestRegistered
+                          ? 'Hôm nay đã xin nghỉ phép'
+                          : usedSurvivalThisMonth >= maxMonthlySurvival
+                          ? `Hết thẻ sinh tồn tháng ${currentMonthPrefix}`
+                          : `🛡️ Bật Ngày Sinh Tồn Hôm Nay (${todayStr})`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {survivalDaysList.length > 0 && (
+                  <div className="rest-days-history-strip" style={{ marginTop: 10 }}>
+                    {survivalDaysList.slice(0, 8).map((s) => (
+                      <div key={s.date} className="rest-day-chip" style={{ borderColor: 'rgba(255, 183, 77, 0.45)' }}>
+                        <span>
+                          <strong>🛡️ {s.date}</strong> — {s.reason}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -905,13 +1210,12 @@ export const LawsView: React.FC<LawsViewProps> = ({
                         Giờ vào ca Ngày linh hoạt:
                       </label>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <input
-                          type="time"
-                          className="zen-input"
-                          style={{ padding: '4px 8px', fontSize: 12.5 }}
+                        <TimeHMInput
+                          compact
                           value={dayShiftStartTime}
-                          onChange={(e) =>
-                            onUpdateShiftConfig({ dayShiftStartTime: e.target.value, silent: true })
+                          ariaLabel="Giờ vào ca Ngày"
+                          onChange={(nextHHMM) =>
+                            onUpdateShiftConfig({ dayShiftStartTime: nextHHMM, silent: true })
                           }
                         />
                         {['07:00', '07:30', '08:00', '08:30', '09:00'].map((preset) => (
@@ -960,13 +1264,12 @@ export const LawsView: React.FC<LawsViewProps> = ({
                         Giờ vào ca Đêm linh hoạt:
                       </label>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <input
-                          type="time"
-                          className="zen-input"
-                          style={{ padding: '4px 8px', fontSize: 12.5 }}
+                        <TimeHMInput
+                          compact
                           value={nightShiftStartTime}
-                          onChange={(e) =>
-                            onUpdateShiftConfig({ nightShiftStartTime: e.target.value, silent: true })
+                          ariaLabel="Giờ vào ca Đêm"
+                          onChange={(nextHHMM) =>
+                            onUpdateShiftConfig({ nightShiftStartTime: nextHHMM, silent: true })
                           }
                         />
                         {['18:00', '19:00', '20:00', '21:00', '22:00'].map((preset) => (
@@ -1004,107 +1307,60 @@ export const LawsView: React.FC<LawsViewProps> = ({
                     />
                     <div>
                       <strong style={{ fontSize: 16, color: '#F6F4EE' }}>
-                        📋 Sổ Án Kỷ Luật — Lịch Sử Vi Phạm ({db.violations.length} bản ghi)
+                        📋 Sổ Án Kỷ Luật — Lịch Sử Vi Phạm ({db.violations.length} lần vi phạm)
                       </strong>
                       <div style={{ fontSize: 12.5, color: '#B8B4A9' }}>
-                        Lưu vĩnh viễn các ngày chưa hoàn thành nghĩa vụ Luật Núi (có thể dọn dẹp
-                        riêng mục này trong tab Cài Đặt nếu cần reset test).
+                        Mỗi ngày có lỗi chỉ gộp tính <strong>đúng 1 lần vi phạm</strong> (dù mắc 1 hay
+                        nhiều lỗi). Bấm vào từng lần vi phạm bên dưới để mở log chi tiết toàn bộ lỗi đã
+                        mắc trong ngày đó.
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="violations-log-list" style={{ maxHeight: 360, overflowY: 'auto' }}>
-                  {db.violations.length === 0 ? (
-                    <div
-                      style={{
-                        padding: 20,
-                        textAlign: 'center',
-                        color: '#A8D8C6',
-                        background: 'rgba(62, 138, 114, 0.1)',
-                        borderRadius: 4,
-                        border: '1px dashed rgba(91, 174, 147, 0.35)',
-                        fontSize: 13.5,
-                      }}
-                    >
-                      ✅ Sổ án hoàn toàn thanh sạch! Hãy tiếp tục duy trì kỷ luật mỗi ngày.
+                {/* POST-MORTEM ROOT CAUSE ANALYTICS SUMMARY */}
+                {postMortemSummary.totalCount > 0 && (
+                  <div className="post-mortem-summary-box">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                      <strong style={{ color: '#f0c878', fontSize: 13.5 }}>
+                        🔍 Khám Nghiệm Nguyên Nhân Phá Giới ({postMortemSummary.isCurrentMonth ? `Tháng ${currentMonthPrefix}` : 'Toàn bộ lịch sử'})
+                      </strong>
+                      <span style={{ fontSize: 12, color: '#B8B4A9' }}>
+                        Đã gắn nhãn {postMortemSummary.taggedCount}/{postMortemSummary.totalCount} lỗi
+                      </span>
                     </div>
-                  ) : (
-                    db.violations.map((v, idx) => (
-                      <div key={v.id} className="violation-log-item-severe">
-                        <div>
-                          <div
-                            style={{
-                              display: 'flex',
-                              gap: 8,
-                              alignItems: 'center',
-                              flexWrap: 'wrap',
-                            }}
-                          >
-                            <span className="violation-scar-tag">
-                              VI PHẠM #{db.violations.length - idx}
+                    {postMortemSummary.ranked.length === 0 ? (
+                      <div style={{ fontSize: 12.5, color: '#d0ccc0' }}>
+                        Hãy bấm chọn nhãn nguyên nhân ở từng dòng vi phạm bên dưới để hệ thống tìm ra điểm yếu số 1 cần sửa thay vì tự trách bản thân.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {postMortemSummary.ranked.map((item, idx) => (
+                            <span
+                              key={item.cause}
+                              className={`post-mortem-stat-pill ${idx === 0 ? 'is-top' : ''}`}
+                            >
+                              {item.meta.icon} {item.meta.shortLabel}: <strong>{item.count}</strong> ({item.pct}%)
                             </span>
-                            <span className="violation-scar-tag" style={{ background: '#8e2424' }}>
-                              {VIOLATION_TYPE_LABELS[v.type] || 'Vi phạm Luật Núi'}
-                            </span>
-                            <strong style={{ color: '#ff8a80' }}>Ngày {v.date}</strong>
-                            {v.goalTitle && (
-                              <span style={{ fontSize: 12, color: '#ffcdd2' }}>
-                                &bull; Đỉnh núi: {v.goalTitle}
-                              </span>
-                            )}
-                          </div>
-                          <p style={{ color: '#F6F4EE', marginTop: 5, fontSize: 13.5 }}>
-                            {v.reason}
-                          </p>
-                          {v.details && v.details.length > 0 && (() => {
-                            const showAll = expandedViolationDetails[v.id] || v.details.length <= 5;
-                            const visibleItems = showAll ? v.details : v.details.slice(0, 5);
-                            return (
-                              <div style={{ marginTop: 8 }}>
-                                <div className="violation-details-chips-grid">
-                                  {visibleItems.map((det, di) => (
-                                    <span key={di} className="violation-detail-chip">
-                                      {det}
-                                    </span>
-                                  ))}
-                                </div>
-                                {v.details.length > 5 && (
-                                  <button
-                                    type="button"
-                                    className="link-mini-btn"
-                                    style={{ marginTop: 6 }}
-                                    onClick={() =>
-                                      setExpandedViolationDetails((prev) => ({
-                                        ...prev,
-                                        [v.id]: !prev[v.id],
-                                      }))
-                                    }
-                                  >
-                                    {showAll
-                                      ? 'Thu gọn bớt'
-                                      : `Xem thêm ${v.details.length - 5} mục chi tiết khác...`}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })()}
+                          ))}
                         </div>
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <span
-                            style={{
-                              fontSize: 11.5,
-                              fontFamily: 'var(--font-mono)',
-                              color: '#ff8a80',
-                            }}
-                          >
-                            Streak: {v.previousStreak} &rarr; 0
-                          </span>
+                        <div style={{ fontSize: 12.5, color: '#A8D8C6', marginTop: 2 }}>
+                          💡 Khuyến nghị sửa hệ thống cho nguyên nhân #1 ({postMortemSummary.ranked[0].meta.label}):{' '}
+                          {postMortemSummary.ranked[0].meta.advice}
                         </div>
                       </div>
-                    ))
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
+
+                <ViolationLedgerList
+                  violations={db.violations}
+                  maxHeight={440}
+                  defaultExpandFirst={false}
+                  emptyText="✅ Sổ án hoàn toàn thanh sạch! Hãy tiếp tục duy trì kỷ luật mỗi ngày."
+                  onUpdateViolationPostMortem={onUpdateViolationPostMortem}
+                />
               </div>
             </>
           )}
@@ -1112,4 +1368,4 @@ export const LawsView: React.FC<LawsViewProps> = ({
       </div>
     </section>
   );
-};
+});

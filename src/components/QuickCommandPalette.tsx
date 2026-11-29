@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Bot,
   CornerDownLeft,
   Flame,
@@ -18,7 +19,7 @@ import { DailyStrikeTodoEntity, MonkDatabaseSchema, SIDE_QUEST_GOAL_ID } from '.
 
 export interface QuickCommandTarget {
   id: string;
-  group: 'TAB' | 'MOUNTAIN' | 'STRIKE' | 'OPT_NOTE';
+  group: 'TAB' | 'MOUNTAIN' | 'STRIKE' | 'OPT_NOTE' | 'BOOK' | 'NOTE';
   title: string;
   subtitle: string;
   shortcut?: string;
@@ -32,17 +33,22 @@ interface QuickCommandPaletteProps {
   onSelectOuterTab: (
     tab:
       | 'GOALS_LIST'
+      | 'UNIFIED_TASKS'
       | 'AI_SCHEDULE'
       | 'TIME_AUDIT'
-      | 'OPTIMIZATION_VAULT'
+      | 'READING_LIBRARY'
       | 'SIDE_QUESTS'
       | 'RITUALS'
       | 'LAWS'
       | 'TANG_KINH_CAC'
       | 'SETTINGS'
   ) => void;
+  onOpenNotesHub?: (subTab?: 'OVERVIEW' | 'DIARY' | 'MINDSET' | 'HACKS') => void;
+  onOpenPasswordVault?: () => void;
   onSelectGoal: (goalId: string) => void;
   onEnterFocusStrike: (strike: DailyStrikeTodoEntity) => void;
+  onOpenReflectionJournal?: () => void;
+  onOpenSleepModal?: () => void;
 }
 
 export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
@@ -50,8 +56,12 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   db,
   onClose,
   onSelectOuterTab,
+  onOpenNotesHub,
+  onOpenPasswordVault,
   onSelectGoal,
   onEnterFocusStrike,
+  onOpenReflectionJournal,
+  onOpenSleepModal,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -67,6 +77,28 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
 
   const allItems = useMemo<QuickCommandTarget[]>(() => {
     const items: QuickCommandTarget[] = [
+      ...(onOpenReflectionJournal
+        ? [
+            {
+              id: 'action-reflection',
+              group: 'TAB' as const,
+              title: '✍️ Viết Tự Vấn Hôm Nay (Mở thẳng trang Tự Vấn)',
+              subtitle: 'Tự động chọn đúng Đỉnh Núi có công phá hôm nay để viết Tự Vấn ngay',
+              onSelect: onOpenReflectionJournal,
+            },
+          ]
+        : []),
+      ...(onOpenSleepModal
+        ? [
+            {
+              id: 'action-sleep',
+              group: 'TAB' as const,
+              title: '🛏️ Chỉnh Thời Gian Ngủ (Hôm nay & Mặc định)',
+              subtitle: 'Sửa nhanh số tiếng/phút ngủ hoặc giờ ngủ → dậy mà không cần vào Lịch AI',
+              onSelect: onOpenSleepModal,
+            },
+          ]
+        : []),
       {
         id: 'tab-goals',
         group: 'TAB',
@@ -76,69 +108,122 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
         onSelect: () => onSelectOuterTab('GOALS_LIST'),
       },
       {
+        id: 'tab-unified',
+        group: 'TAB',
+        title: '2. ⚡ Bảng Việc Tập Trung (Công Phá + Việc Vặt)',
+        subtitle: 'Làm Công Phá mọi ngọn núi & Việc Vặt tại 1 chỗ — click là chiến ngay',
+        shortcut: 'Ctrl+2',
+        onSelect: () => onSelectOuterTab('UNIFIED_TASKS'),
+      },
+      {
         id: 'tab-ai',
         group: 'TAB',
-        title: '2. Lịch Trình AI',
+        title: '3. Lịch Trình AI',
         subtitle: 'Xem lịch hôm nay, sửa tuần Auto-Cascade & cài đặt ca',
-        shortcut: 'Ctrl+2',
+        shortcut: 'Ctrl+3',
         onSelect: () => onSelectOuterTab('AI_SCHEDULE'),
       },
       {
         id: 'tab-audit',
         group: 'TAB',
-        title: '3. Quỹ Thời Gian & Hiệu Suất',
+        title: '4. Quỹ Thời Gian & Hiệu Suất',
         subtitle: 'Kiểm toán thời gian tận dụng, lãng phí & Báo Cáo Tuần',
-        shortcut: 'Ctrl+3',
+        shortcut: 'Ctrl+4',
         onSelect: () => onSelectOuterTab('TIME_AUDIT'),
       },
       {
-        id: 'tab-opt',
+        id: 'tab-reading',
         group: 'TAB',
-        title: '4. Bí Kíp & Ý Tưởng',
-        subtitle: 'Kho mẹo 1 công đôi việc & trick tiết kiệm thời gian',
-        shortcut: 'Ctrl+4',
-        onSelect: () => onSelectOuterTab('OPTIMIZATION_VAULT'),
+        title: '5. 📚 Thư Phòng Sách (Đang Đọc & Đọc Sau)',
+        subtitle: 'Lưu sách đang đọc, sách đọc sau, ghi chú trích dẫn & chuỗi ngày đọc',
+        shortcut: 'Ctrl+5',
+        onSelect: () => onSelectOuterTab('READING_LIBRARY'),
       },
       {
         id: 'tab-side',
         group: 'TAB',
-        title: '5. Việc Vặt',
+        title: '6. Việc Vặt',
         subtitle: 'Tắm rửa, giặt đồ, dọn nhà kèm Pomodoro',
-        shortcut: 'Ctrl+5',
+        shortcut: 'Ctrl+6',
         onSelect: () => onSelectOuterTab('SIDE_QUESTS'),
       },
       {
         id: 'tab-rituals',
         group: 'TAB',
-        title: '6. Nghi Thức',
+        title: '7. Nghi Thức',
         subtitle: 'Checklist thói quen cố định hằng ngày',
-        shortcut: 'Ctrl+6',
+        shortcut: 'Ctrl+7',
         onSelect: () => onSelectOuterTab('RITUALS'),
       },
       {
         id: 'tab-laws',
         group: 'TAB',
-        title: '7. Luật Núi',
+        title: '8. Luật Núi',
         subtitle: 'Kiểm tra vi phạm, xin nghỉ phép & đổi giờ vào ca',
-        shortcut: 'Ctrl+7',
+        shortcut: 'Ctrl+8',
         onSelect: () => onSelectOuterTab('LAWS'),
       },
       {
         id: 'tab-scrolls',
         group: 'TAB',
-        title: '8. Tàng Kinh Các',
+        title: '9. Tàng Kinh Các',
         subtitle: 'Cuộn chứng nhận & Bản đồ nhiệt kỷ luật',
-        shortcut: 'Ctrl+8',
+        shortcut: 'Ctrl+9',
         onSelect: () => onSelectOuterTab('TANG_KINH_CAC'),
       },
       {
         id: 'tab-settings',
         group: 'TAB',
-        title: '9. Cài Đặt & Nền',
+        title: '10. Cài Đặt & Nền',
         subtitle: 'Daemon, dọn dữ liệu, sao lưu JSON/ảnh & Reset',
-        shortcut: 'Ctrl+9',
+        shortcut: 'Ctrl+0',
         onSelect: () => onSelectOuterTab('SETTINGS'),
       },
+      ...(onOpenNotesHub
+        ? [
+            {
+              id: 'app-notes-overview',
+              group: 'NOTE' as const,
+              title: '🧠 MindVault: Sổ Ghi Chú, Nhật Ký & Tư Duy',
+              subtitle: 'Mở mini-app Ghi Chú (Nhật ký • Kho Tư duy • Mẹo, Bí kíp & Ý tưởng)',
+              shortcut: 'Alt+4',
+              onSelect: () => onOpenNotesHub('OVERVIEW'),
+            },
+            {
+              id: 'app-notes-diary',
+              group: 'NOTE' as const,
+              title: '📖 Viết Nhật Ký Đời Sống (MindVault)',
+              subtitle: 'Mở thẳng kho Nhật ký kèm lịch tâm trạng & mẫu viết nhanh',
+              onSelect: () => onOpenNotesHub('DIARY'),
+            },
+            {
+              id: 'app-notes-mindset',
+              group: 'NOTE' as const,
+              title: '🧠 Kho Tư Duy & Ngộ Ra (MindVault)',
+              subtitle: 'Ghi nhận & ôn tập tư duy đắt giá từ trải nghiệm, sách và người khác',
+              onSelect: () => onOpenNotesHub('MINDSET'),
+            },
+            {
+              id: 'app-notes-hacks',
+              group: 'OPT_NOTE' as const,
+              title: '💡 Kho Mẹo, Bí Kíp & Ý Tưởng (MindVault)',
+              subtitle: 'Toàn bộ bí kíp tối ưu, trick cuộc sống & 1 công đôi việc',
+              onSelect: () => onOpenNotesHub('HACKS'),
+            },
+          ]
+        : []),
+      ...(onOpenPasswordVault
+        ? [
+            {
+              id: 'app-password-vault',
+              group: 'TAB' as const,
+              title: '🔐 Két Mật Khẩu Zero-Knowledge (AES-256-GCM)',
+              subtitle: 'Quản lý tài khoản, 2FA TOTP, tự điền trình duyệt Chrome/Edge & Auto-Type',
+              shortcut: 'Alt+5',
+              onSelect: onOpenPasswordVault,
+            },
+          ]
+        : []),
     ];
 
     (db.peakGoals || []).forEach((g, idx) => {
@@ -167,18 +252,69 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
         });
       });
 
+    (db.books || []).forEach((b) => {
+      items.push({
+        id: `book-${b.id}`,
+        group: 'BOOK',
+        title: `Sách: ${b.title}`,
+        subtitle: `${b.author || 'Thư Phòng'} • ${b.currentPage}/${b.totalPages} trang (${
+          b.status === 'READING'
+            ? 'Đang đọc'
+            : b.status === 'WANT_TO_READ'
+            ? 'Đọc sau'
+            : b.status === 'COMPLETED'
+            ? 'Đã xong'
+            : 'Tạm dừng'
+        })`,
+        onSelect: () => onSelectOuterTab('READING_LIBRARY'),
+      });
+    });
+
     (db.optimizationNotes || []).forEach((n) => {
       items.push({
         id: `opt-${n.id}`,
         group: 'OPT_NOTE',
         title: `Bí Kíp: ${n.title}`,
         subtitle: `${n.timeSavedHint || 'Mẹo tối ưu'} • Đã áp dụng ${n.appliedCount || 0} lần`,
-        onSelect: () => onSelectOuterTab('OPTIMIZATION_VAULT'),
+        onSelect: () => (onOpenNotesHub ? onOpenNotesHub('HACKS') : onSelectOuterTab('GOALS_LIST')),
+      });
+    });
+
+    (db.notesHub?.mindsetNotes || []).slice(0, 40).forEach((m) => {
+      items.push({
+        id: `mind-${m.id}`,
+        group: 'NOTE',
+        title: `Tư Duy: ${m.title}`,
+        subtitle: `${m.sourceName || 'Kho Tư Duy'} • ${m.coreQuote.slice(0, 60)}`,
+        onSelect: () => (onOpenNotesHub ? onOpenNotesHub('MINDSET') : onSelectOuterTab('GOALS_LIST')),
+      });
+    });
+
+    (db.notesHub?.diaryEntries || []).slice(0, 30).forEach((d) => {
+      items.push({
+        id: `diary-${d.id}`,
+        group: 'NOTE',
+        title: `Nhật Ký (${d.date}): ${d.title}`,
+        subtitle: (d.tags || []).map((t) => `#${t}`).join(' ') || 'Nhật ký đời sống',
+        onSelect: () => (onOpenNotesHub ? onOpenNotesHub('DIARY') : onSelectOuterTab('GOALS_LIST')),
       });
     });
 
     return items;
-  }, [db.peakGoals, db.dailyStrikes, db.optimizationNotes, onSelectOuterTab, onSelectGoal, onEnterFocusStrike]);
+  }, [
+    db.peakGoals,
+    db.dailyStrikes,
+    db.books,
+    db.optimizationNotes,
+    db.notesHub,
+    onSelectOuterTab,
+    onOpenNotesHub,
+    onOpenPasswordVault,
+    onSelectGoal,
+    onEnterFocusStrike,
+    onOpenReflectionJournal,
+    onOpenSleepModal,
+  ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -199,6 +335,7 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   const renderIcon = (item: QuickCommandTarget) => {
     if (item.group === 'MOUNTAIN') return <Mountain size={16} color="#5BAE93" />;
     if (item.group === 'STRIKE') return <Swords size={16} color="#f0c878" />;
+    if (item.group === 'BOOK' || item.id === 'tab-reading') return <BookOpen size={16} color="#7DBFA8" />;
     if (item.group === 'OPT_NOTE') return <Lightbulb size={16} color="#ffca28" />;
     if (item.id === 'tab-audit') return <PieChart size={16} color="#4dd0e1" />;
     if (item.id === 'tab-ai') return <Bot size={16} color="#A8D8C6" />;
@@ -283,7 +420,7 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
           <span>↑↓ Di chuyển</span>
           <span>Enter để mở thẳng</span>
           <span>Esc đóng</span>
-          <span>Phím tắt: Ctrl+K • Ctrl+1..9</span>
+          <span>Phím tắt: Ctrl+K • Ctrl+1..9, Ctrl+0</span>
         </div>
       </div>
     </div>

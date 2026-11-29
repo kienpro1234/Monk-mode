@@ -38,8 +38,12 @@ async function runBuild() {
   }
   const jsKb = (fs.statSync(bundlePath).size / 1024).toFixed(1);
   const cssKb = fs.existsSync(cssPath) ? (fs.statSync(cssPath).size / 1024).toFixed(1) : '0';
+  const chunksDir = path.join(DIST_DIR, 'chunks');
+  const chunkCount = fs.existsSync(chunksDir)
+    ? fs.readdirSync(chunksDir).filter((f) => f.endsWith('.js')).length
+    : 0;
   console.log(
-    `[LÊN NÚI BUILDER] Built dist/app.bundle.js (${jsKb} KB), dist/shanshui.css (${cssKb} KB), and dist/index.html successfully!`
+    `[LÊN NÚI BUILDER] Built dist/app.bundle.js (${jsKb} KB), ${chunkCount} lazy chunks, dist/shanshui.css (${cssKb} KB), and dist/index.html successfully!`
   );
 }
 

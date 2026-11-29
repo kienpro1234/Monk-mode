@@ -104,10 +104,10 @@ export const DEFAULT_TIME_AUDIT_CONFIG: Required<TimeAuditConfig> = {
 export function getTimeAuditConfig(db: MonkDatabaseSchema): Required<TimeAuditConfig> {
   const raw = db.session?.timeAuditConfig;
   return {
-    sleepHoursPerDay: Math.max(4, Math.min(12, raw?.sleepHoursPerDay ?? 7.5)),
-    workShiftHoursPerDay: Math.max(0, Math.min(14, raw?.workShiftHoursPerDay ?? 8)),
-    essentialRoutineHoursPerDay: Math.max(0.5, Math.min(6, raw?.essentialRoutineHoursPerDay ?? 1.5)),
-    dailyTargetProductiveMins: Math.max(30, Math.min(720, raw?.dailyTargetProductiveMins ?? 180)),
+    sleepHoursPerDay: Math.max(1, Math.min(16, raw?.sleepHoursPerDay ?? 7.5)),
+    workShiftHoursPerDay: Math.max(0, Math.min(16, raw?.workShiftHoursPerDay ?? 8)),
+    essentialRoutineHoursPerDay: Math.max(0.25, Math.min(6, raw?.essentialRoutineHoursPerDay ?? 1.5)),
+    dailyTargetProductiveMins: Math.max(15, Math.min(720, raw?.dailyTargetProductiveMins ?? 180)),
   };
 }
 
@@ -447,15 +447,27 @@ function computeTransparentDiscretionaryStats(params: {
     dayOfWeek,
     Math.round(cfg.sleepHoursPerDay * 60)
   );
-  const hasOverrideSleep =
-    workRecord?.sleepOverrideMins !== undefined && workRecord.sleepOverrideMins !== null;
-  const sleepMins = hasOverrideSleep
-    ? Math.max(0, Math.min(14 * 60, Math.round(workRecord!.sleepOverrideMins!)))
+  const dailySleepRec = db.dailySleepLogs?.[targetDateStr];
+  const hasDailySleepLog = Boolean(dailySleepRec && Number.isFinite(dailySleepRec.durationMins));
+  const hasWorkOverrideSleep =
+    !hasDailySleepLog &&
+    workRecord?.sleepOverrideMins !== undefined &&
+    workRecord.sleepOverrideMins !== null;
+  const hasOverrideSleep = hasDailySleepLog || hasWorkOverrideSleep;
+
+  const sleepMins = hasDailySleepLog
+    ? Math.max(0, Math.min(16 * 60, Math.round(dailySleepRec!.durationMins)))
+    : hasWorkOverrideSleep
+    ? Math.max(0, Math.min(16 * 60, Math.round(workRecord!.sleepOverrideMins!)))
     : sleepInfo.totalSleepMins;
   const sleepSource: DayTimeBudgetBreakdown['sleepSource'] = hasOverrideSleep
     ? 'OVERRIDE'
     : sleepInfo.source;
-  const sleepWindowLabel = hasOverrideSleep
+  const sleepWindowLabel = hasDailySleepLog
+    ? dailySleepRec?.startTime && dailySleepRec?.endTime
+      ? `${dailySleepRec.startTime}–${dailySleepRec.endTime}`
+      : `${formatAuditMinsCompact(sleepMins)} (tự chỉnh)`
+    : hasWorkOverrideSleep
     ? `${formatAuditMinsCompact(sleepMins)} (tự chỉnh)`
     : sleepInfo.windowLabel;
 
@@ -557,7 +569,17 @@ function computeTransparentDiscretionaryStats(params: {
   }
 
   if (sleepMins > 0) {
-    if (sleepSource === 'AI_SCHEDULE' && sleepInfo.intervalsClock.length > 0) {
+    if (
+      hasDailySleepLog &&
+      dailySleepRec?.startTime &&
+      dailySleepRec?.endTime
+    ) {
+      const ds = parseTimeToMins(dailySleepRec.startTime, -1);
+      const de = parseTimeToMins(dailySleepRec.endTime, -1);
+      if (ds >= 0 && de >= 0 && ds !== de) {
+        addClockIntervalAsShiftOffset(blocked, ds, de, shiftStartClockMins);
+      }
+    } else if (sleepSource === 'AI_SCHEDULE' && sleepInfo.intervalsClock.length > 0) {
       for (const [sc, ec] of sleepInfo.intervalsClock) {
         addClockIntervalAsShiftOffset(blocked, sc, ec, shiftStartClockMins);
       }

@@ -34,6 +34,7 @@ import {
   ScheduleStrategyMode,
   WorkShiftMode,
 } from '../types/models';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import {
   AI_PROVIDER_DEFAULTS,
   AIConnectionTestResult,
@@ -52,6 +53,7 @@ import {
 } from '../services/aiSchedulePlanner';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
 import { DurationHMInput, formatDurationHM } from '../components/DurationHMInput';
+import { TimeHMInput } from '../components/TimeHMInput';
 
 type AIScheduleSubTab = 'TODAY_ACTION' | 'WEEK_EDITOR' | 'CONFIG_AI';
 
@@ -96,7 +98,7 @@ const SLOT_KIND_LABELS: Record<ScheduleSlotKind, { label: string; icon: string }
   BREAK_COMBO: { label: 'Nghỉ & Mẹo 1 Công Đôi Việc', icon: '⚡' },
 };
 
-export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
+export const AIScheduleView: React.FC<AIScheduleViewProps> = React.memo(({
   db,
   todayStr,
   nowTick,
@@ -796,12 +798,12 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                                   </div>
                                 )}
 
-                                <div className="ai-slot-quick-add">
-                                  <input
-                                    type="text"
-                                    className="zen-input"
+                                <div className="ai-slot-quick-add" style={{ alignItems: 'flex-start' }}>
+                                  <AutoGrowTextarea
+                                    minRows={1}
+                                    maxRows={5}
                                     style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
-                                    placeholder={`Nhập Công Phá cụ thể (hoặc bỏ trống để dùng gợi ý: "${(
+                                    placeholder={`Nhập Công Phá cụ thể (Enter để xuống dòng, hoặc bỏ trống để dùng gợi ý: "${(
                                       slot.suggestedTask || slot.title
                                     ).slice(0, 42)}...")`}
                                     value={draftTitle}
@@ -1131,17 +1133,15 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                                   )}
 
                                   <div>
-                                    <label className="zen-label">Bắt đầu</label>
-                                    <input
-                                      type="time"
-                                      className="zen-input"
-                                      style={{ width: '100%' }}
+                                    <label className="zen-label">Bắt đầu (24h)</label>
+                                    <TimeHMInput
                                       value={slot.startTime}
-                                      onChange={(e) =>
+                                      ariaLabel="Giờ bắt đầu khung giờ"
+                                      onChange={(nextStart) =>
                                         handleUpdateSlot(
                                           editorDayPlan.dayOfWeek,
                                           slot.id,
-                                          { startTime: e.target.value },
+                                          { startTime: nextStart },
                                           'startTime'
                                         )
                                       }
@@ -1149,18 +1149,17 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                                   </div>
 
                                   <div>
-                                    <label className="zen-label">Kết thúc (tự đẩy task sau)</label>
-                                    <div style={{ display: 'flex', gap: 5 }}>
-                                      <input
-                                        type="time"
-                                        className="zen-input"
-                                        style={{ width: '100%' }}
-                                        value={slot.endTime === '24:00' ? '23:59' : slot.endTime}
-                                        onChange={(e) =>
+                                    <label className="zen-label">Kết thúc (24h • tự nối tiếp)</label>
+                                    <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                                      <TimeHMInput
+                                        value={slot.endTime}
+                                        allow24h
+                                        ariaLabel="Giờ kết thúc khung giờ"
+                                        onChange={(nextEnd) =>
                                           handleUpdateSlot(
                                             editorDayPlan.dayOfWeek,
                                             slot.id,
-                                            { endTime: e.target.value },
+                                            { endTime: nextEnd },
                                             'endTime'
                                           )
                                         }
@@ -1213,13 +1212,14 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                                     gridTemplateColumns: '1fr 1fr',
                                     gap: 10,
                                     marginTop: 10,
+                                    alignItems: 'start',
                                   }}
                                 >
                                   <div>
                                     <label className="zen-label">Tiêu đề khung giờ</label>
-                                    <input
-                                      type="text"
-                                      className="zen-input"
+                                    <AutoGrowTextarea
+                                      minRows={1}
+                                      maxRows={4}
                                       style={{ width: '100%' }}
                                       value={slot.title}
                                       onChange={(e) =>
@@ -1231,9 +1231,9 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                                   </div>
                                   <div>
                                     <label className="zen-label">Gợi ý Công Phá / Ghi chú</label>
-                                    <input
-                                      type="text"
-                                      className="zen-input"
+                                    <AutoGrowTextarea
+                                      minRows={1}
+                                      maxRows={5}
                                       style={{ width: '100%' }}
                                       value={slot.suggestedTask || ''}
                                       onChange={(e) =>
@@ -1395,13 +1395,12 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                 <div className="ai-night-shift-panel">
                   <div className="ai-time-inputs-row">
                     <div>
-                      <label className="zen-label">Giờ bắt đầu đi làm Ca Ngày (7h, 8h...)</label>
+                      <label className="zen-label">Giờ bắt đầu đi làm Ca Ngày (24h)</label>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <input
-                          type="time"
-                          className="zen-input"
+                        <TimeHMInput
                           value={dayWorkStartDraft}
-                          onChange={(e) => setDayWorkStartDraft(e.target.value)}
+                          onChange={setDayWorkStartDraft}
+                          ariaLabel="Giờ bắt đầu đi làm Ca Ngày"
                         />
                         {['07:00', '07:30', '08:00', '08:30', '09:00'].map((preset) => (
                           <button
@@ -1420,24 +1419,21 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
 
                     <div>
                       <label className="zen-label">Bắt đầu leo núi (buổi tối)</label>
-                      <input
-                        type="time"
-                        className="zen-input"
+                      <TimeHMInput
                         value={dayStartDraft}
-                        onChange={(e) => setDayStartDraft(e.target.value)}
+                        onChange={setDayStartDraft}
+                        ariaLabel="Bắt đầu leo núi buổi tối"
                       />
                     </div>
 
                     <div>
                       <label className="zen-label">Kết thúc leo núi (VD 23:59 / 24:00)</label>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <input
-                          type="text"
-                          className="zen-input"
-                          style={{ width: 96 }}
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <TimeHMInput
                           value={dayEndDraft}
-                          onChange={(e) => setDayEndDraft(e.target.value)}
-                          placeholder="24:00"
+                          allow24h
+                          onChange={setDayEndDraft}
+                          ariaLabel="Kết thúc leo núi"
                         />
                         <button
                           type="button"
@@ -1474,30 +1470,27 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                   <div className="ai-time-inputs-row">
                     <div>
                       <label className="zen-label">Giờ sáng về nhà (Tắm rửa, giặt đồ)</label>
-                      <input
-                        type="time"
-                        className="zen-input"
+                      <TimeHMInput
                         value={nightReturnDraft}
-                        onChange={(e) => setNightReturnDraft(e.target.value)}
+                        onChange={setNightReturnDraft}
+                        ariaLabel="Giờ sáng về nhà"
                       />
                     </div>
                     <div>
                       <label className="zen-label">Giờ chiều dậy bắt đầu leo núi</label>
-                      <input
-                        type="time"
-                        className="zen-input"
+                      <TimeHMInput
                         value={nightWakeDraft}
-                        onChange={(e) => setNightWakeDraft(e.target.value)}
+                        onChange={setNightWakeDraft}
+                        ariaLabel="Giờ chiều dậy bắt đầu leo núi"
                       />
                     </div>
                     <div>
-                      <label className="zen-label">Giờ vào ca Ca Đêm (19h, 20h...)</label>
+                      <label className="zen-label">Giờ vào ca Ca Đêm (24h)</label>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <input
-                          type="time"
-                          className="zen-input"
+                        <TimeHMInput
                           value={nightWorkStartDraft}
-                          onChange={(e) => setNightWorkStartDraft(e.target.value)}
+                          onChange={setNightWorkStartDraft}
+                          ariaLabel="Giờ vào ca Ca Đêm"
                         />
                         {['18:00', '19:00', '20:00', '21:00', '22:00'].map((preset) => (
                           <button
@@ -1801,10 +1794,10 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
                 </p>
 
                 {existingPlan && (
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                    <input
-                      type="text"
-                      className="zen-input"
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, alignItems: 'flex-start' }}>
+                    <AutoGrowTextarea
+                      minRows={1}
+                      maxRows={3}
                       style={{ flex: '1 1 240px', padding: '6px 10px', fontSize: 13 }}
                       placeholder={`VD: ${
                         shiftDraft === 'NIGHT'
@@ -1863,4 +1856,4 @@ export const AIScheduleView: React.FC<AIScheduleViewProps> = ({
       </div>
     </section>
   );
-};
+});

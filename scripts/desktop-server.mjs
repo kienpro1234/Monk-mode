@@ -1,15 +1,19 @@
 import http from 'http';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFile, spawn } from 'child_process';
 import {
   evaluatePendingDays,
+  evaluatePomoIdleReminderStatus,
   getCurrentPendingObligations,
   getEffectiveDayStartTime,
   getEffectiveNightStartTime,
   getLawConfig,
+  getPomoIdleReminderConfig,
   getShiftDateStr,
+  getShiftEndOfDayMs,
   isRestDay,
 } from './lawEngine.mjs';
 
@@ -27,6 +31,8 @@ const DB_BACKUP_PATH = path.join(DATA_DIR, 'len-nui-db.backup.json');
 const HEARTBEAT_PATH = path.join(DATA_DIR, 'heartbeat.json');
 const TRAY_STATUS_PATH = path.join(DATA_DIR, 'tray-status.json');
 const TRAY_NOTIFY_PATH = path.join(DATA_DIR, 'tray-notify.json');
+const TRAY_POMO_ALERT_PATH = path.join(DATA_DIR, 'tray-pomo-alert.json');
+const TRAY_POMO_WIDGET_PATH = path.join(DATA_DIR, 'tray-pomo-widget.json');
 const WALLPAPER_BACKUP_META = path.join(DATA_DIR, 'wallpaper-backup.json');
 const ACTIVE_WALLPAPER_PATH = path.join(DATA_DIR, 'monk-active-wallpaper.png');
 const SCREEN_CAPTURE_PATH = path.join(DATA_DIR, 'live-screen-capture.png');
@@ -34,6 +40,7 @@ const START_BG_VBS = path.join(ROOT, 'scripts', 'Start-Background.vbs');
 const TRAY_PS1_PATH = path.join(ROOT, 'scripts', 'tray-helper.ps1');
 
 const PREFERRED_PORT = Number(process.env.PORT || 5173);
+const DAEMON_API_VERSION = '2.3.1';
 const IS_BACKGROUND =
   process.argv.includes('--background') || process.env.LEN_NUI_BACKGROUND === 'true';
 const NO_WINDOW = process.env.NO_WINDOW === 'true';
@@ -42,7 +49,10 @@ const SKIP_OS_SIDE_EFFECTS = process.env.SKIP_OS_SIDE_EFFECTS === 'true';
 const REGISTRY_RUN_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const REGISTRY_VALUE_NAME = 'LenNuiMonkMode';
 const PROOFS_DIR = path.join(DATA_DIR, 'proofs');
+const BOOKS_DIR = path.join(DATA_DIR, 'books');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+const VAULT_BRIDGE_TOKEN_PATH = path.join(DATA_DIR, 'vault-bridge-token.json');
+const VAULT_EXTENSION_DIR = path.join(ROOT, 'extensions', 'len-nui-autofill');
 
 export function isAllowedLocalOrigin(origin) {
   if (!origin) return true;
@@ -51,11 +61,204 @@ export function isAllowedLocalOrigin(origin) {
   return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(trimmed);
 }
 
+export function isAllowedVaultBridgeOrigin(origin) {
+  if (isAllowedLocalOrigin(origin)) return true;
+  const trimmed = String(origin || '').trim();
+  return /^(chrome-extension|edge-extension|moz-extension):\/\/[a-z0-9_-]+$/i.test(trimmed);
+}
+
+/* ============================================================================
+   PASSWORD VAULT BRIDGE (IN-RAM ONLY VOLATILE SESSION + 256-BIT PAIRING TOKEN)
+   ============================================================================ */
+
+let vaultBridgeRamSession = {
+  unlocked: false,
+  entries: [], // Held STRICTLY in volatile RAM, wiped on lock/TTL/quit. NEVER persisted!
+  expiresAtMs: 0,
+};
+
+function clearVaultBridgeRam() {
+  vaultBridgeRamSession = { unlocked: false, entries: [], expiresAtMs: 0 };
+}
+
+function getOrCreateVaultBridgeToken() {
+  ensureDataDir();
+  const existing = readJsonSafe(VAULT_BRIDGE_TOKEN_PATH);
+  if (existing && typeof existing.token === 'string' && /^[a-f0-9]{64}$/i.test(existing.token)) {
+    return existing.token;
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  writeJsonAtomic(VAULT_BRIDGE_TOKEN_PATH, { token, createdAt: Date.now() });
+  return token;
+}
+
+function rotateVaultBridgeToken() {
+  ensureDataDir();
+  const token = crypto.randomBytes(32).toString('hex');
+  writeJsonAtomic(VAULT_BRIDGE_TOKEN_PATH, { token, createdAt: Date.now() });
+  return token;
+}
+
+function verifyVaultBridgeToken(headerVal) {
+  if (!headerVal || typeof headerVal !== 'string') return false;
+  const expected = getOrCreateVaultBridgeToken();
+  const a = Buffer.from(headerVal.trim(), 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function extractVaultHost(rawUrl) {
+  const s = String(rawUrl || '').trim().toLowerCase();
+  if (!s) return '';
+  try {
+    const withProto = /^[a-z]+:\/\//i.test(s) ? s : `https://${s}`;
+    return new URL(withProto).hostname.replace(/^www\./, '');
+  } catch {
+    return s.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#:]/)[0] || '';
+  }
+}
+
+function getVaultRootDomain(host) {
+  const clean = String(host || '').toLowerCase().replace(/^www\./, '');
+  const parts = clean.split('.').filter(Boolean);
+  if (parts.length <= 2) return clean;
+  const last2 = parts.slice(-2).join('.');
+  if (/^(com|net|org|edu|gov|co|ac)\.[a-z]{2}$/.test(last2) && parts.length >= 3) {
+    return parts.slice(-3).join('.');
+  }
+  return last2;
+}
+
+function matchVaultEntryForHost(entry, pageHostRaw) {
+  const pageHost = extractVaultHost(pageHostRaw);
+  if (!pageHost) return false;
+  const pageRoot = getVaultRootDomain(pageHost);
+  for (const rawUrl of entry.urls || []) {
+    const eHost = extractVaultHost(rawUrl);
+    if (!eHost) continue;
+    if (eHost === pageHost) return true;
+    if (pageHost.endsWith(`.${eHost}`) || eHost.endsWith(`.${pageHost}`)) return true;
+    const eRoot = getVaultRootDomain(eHost);
+    if (eRoot && pageRoot && eRoot === pageRoot) return true;
+  }
+  return false;
+}
+
+function computeServerTotp6(secretOrUri) {
+  try {
+    let raw = String(secretOrUri || '').trim();
+    if (!raw) return null;
+    if (raw.toLowerCase().startsWith('otpauth://')) {
+      try {
+        raw = new URL(raw).searchParams.get('secret') || '';
+      } catch {
+        const m = raw.match(/secret=([A-Za-z2-7]+)/i);
+        raw = m ? m[1] : '';
+      }
+    }
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const cleaned = raw.toUpperCase().replace(/[^A-Z2-7]/g, '');
+    if (cleaned.length < 8) return null;
+    let bits = 0;
+    let val = 0;
+    const bytes = [];
+    for (let i = 0; i < cleaned.length; i++) {
+      const idx = alphabet.indexOf(cleaned[i]);
+      if (idx === -1) continue;
+      val = (val << 5) | idx;
+      bits += 5;
+      if (bits >= 8) {
+        bytes.push((val >>> (bits - 8)) & 0xff);
+        bits -= 8;
+      }
+    }
+    if (bytes.length === 0) return null;
+    const epochSec = Math.floor(Date.now() / 1000);
+    const counter = Math.floor(epochSec / 30);
+    const secondsLeft = 30 - (epochSec % 30);
+    const counterBuf = Buffer.alloc(8);
+    counterBuf.writeBigUInt64BE(BigInt(counter), 0);
+    const sig = crypto.createHmac('sha1', Buffer.from(bytes)).update(counterBuf).digest();
+    const offset = sig[sig.length - 1] & 0x0f;
+    const codeInt =
+      ((sig[offset] & 0x7f) << 24) |
+      ((sig[offset + 1] & 0xff) << 16) |
+      ((sig[offset + 2] & 0xff) << 8) |
+      (sig[offset + 3] & 0xff);
+    return {
+      code: String(codeInt % 1_000_000).padStart(6, '0'),
+      secondsLeft,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function escapeSendKeys(str) {
+  // Escape special WinForms SendKeys characters safely
+  return String(str || '').replace(/([+^%~(){}[\]])/g, '{$1}');
+}
+
+function runSecureStdinAutoType({ username = '', password = '', pressEnter = false, switchPrevWindow = true, delayMs = 350 }) {
+  return new Promise((resolve) => {
+    if (SKIP_OS_SIDE_EFFECTS || process.platform !== 'win32') {
+      resolve({ ok: true, simulated: true });
+      return;
+    }
+    const safeDelay = Math.max(150, Math.min(5000, Number(delayMs) || 350));
+    const payloadB64 = Buffer.from(
+      JSON.stringify({
+        u: escapeSendKeys(username),
+        p: escapeSendKeys(password),
+        enter: Boolean(pressEnter),
+        altTab: Boolean(switchPrevWindow),
+        delay: safeDelay,
+      }),
+      'utf8'
+    ).toString('base64');
+
+    const psScript = [
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$raw = [Console]::In.ReadToEnd().Trim()',
+      '$json = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($raw)) | ConvertFrom-Json',
+      'if ($json.altTab) { [System.Windows.Forms.SendKeys]::SendWait("%{TAB}"); Start-Sleep -Milliseconds $json.delay } else { Start-Sleep -Milliseconds $json.delay }',
+      'if ($json.u) { [System.Windows.Forms.SendKeys]::SendWait($json.u); Start-Sleep -Milliseconds 90 }',
+      'if ($json.u -and $json.p) { [System.Windows.Forms.SendKeys]::SendWait("{TAB}"); Start-Sleep -Milliseconds 90 }',
+      'if ($json.p) { [System.Windows.Forms.SendKeys]::SendWait($json.p); Start-Sleep -Milliseconds 80 }',
+      'if ($json.enter) { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }',
+    ].join('\n');
+
+    try {
+      const child = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true }
+      );
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += String(chunk);
+      });
+      child.on('error', (err) => resolve({ ok: false, error: String(err) }));
+      child.on('close', (code) => {
+        if (code === 0) resolve({ ok: true });
+        else resolve({ ok: false, error: stderr.trim() || `PowerShell exited with ${code}` });
+      });
+      // Pass credentials STRICTLY over stdin — NEVER on command line args and NEVER on disk!
+      child.stdin.write(payloadB64 + '\n');
+      child.stdin.end();
+    } catch (err) {
+      resolve({ ok: false, error: String(err) });
+    }
+  });
+}
+
 let actualPort = PREFERRED_PORT;
 const startedAt = Date.now();
 let lastHeartbeatAt = 0;
 let lastEvaluationAt = 0;
 let dbUpdatedAt = 0;
+let cachedLastDb = null;
 let isMonkModeLocked = false;
 let isAlarmHijackActive = false;
 let processGuardEnabled = false;
@@ -77,7 +280,12 @@ let suggestedReturnHome = null;
 let lastKnownIdleSec = 0;
 let lastIdleCheckAtMs = 0;
 let livePomodoroTrayState = null;
+let latestPomoWidgetState = null;
 let pendingTrayAction = null;
+const sseClients = new Set();
+const SERVER_BOOT_AT_MS = Date.now();
+let lastPomoActivityAtMs = 0;
+let lastPomoIdleRemindedAtMs = 0;
 
 export const DEFAULT_DISTRACTING_PROCESSES = [
   'steam',
@@ -245,6 +453,9 @@ function writeJsonAtomic(filePath, data) {
     }
     fs.writeFileSync(filePath, content, 'utf-8');
   }
+  if (filePath === DB_PATH) {
+    cachedLastDb = data;
+  }
 }
 
 let lastDbBackupAt = 0;
@@ -268,12 +479,28 @@ function getDbRichnessScore(db) {
   const scrolls = Array.isArray(db.sacredScrolls) ? db.sacredScrolls.length : 0;
   const sideQuests = Array.isArray(db.session?.sideQuests) ? db.session.sideQuests.length : 0;
   const optNotes = Array.isArray(db.optimizationNotes) ? db.optimizationNotes.length : 0;
+  const books = Array.isArray(db.books) ? db.books.length : 0;
+  const financeTxs = Array.isArray(db.financeHub?.transactions) ? db.financeHub.transactions.length : 0;
+  const financeGoals = Array.isArray(db.financeHub?.savingsGoals) ? db.financeHub.savingsGoals.length : 0;
+  const huayuCustom = Array.isArray(db.huayuHub?.customResources) ? db.huayuHub.customResources.length : 0;
+  const diaryEntries = Array.isArray(db.notesHub?.diaryEntries) ? db.notesHub.diaryEntries.length : 0;
+  const mindsetNotes = Array.isArray(db.notesHub?.mindsetNotes) ? db.notesHub.mindsetNotes.length : 0;
+  const hasVault = db.passwordVault && typeof db.passwordVault.ciphertextB64 === 'string' ? 1 : 0;
+  const vaultItemsHint = hasVault ? Math.max(0, Number(db.passwordVault.itemCountHint) || 0) : 0;
   const hasSchedule = db.climbingSchedulePlan && Array.isArray(db.climbingSchedulePlan.days) ? 1 : 0;
   return (
     goals * 1000 +
+    hasVault * 500 +
+    vaultItemsHint * 25 +
     milestones * 100 +
     ritualItems * 50 +
     strikes * 30 +
+    books * 25 +
+    financeTxs * 20 +
+    financeGoals * 30 +
+    diaryEntries * 25 +
+    mindsetNotes * 25 +
+    huayuCustom * 15 +
     violations * 20 +
     journals * 15 +
     scrolls * 15 +
@@ -391,6 +618,51 @@ function ensureProofsDir() {
   }
 }
 
+function ensureBooksDir() {
+  ensureDataDir();
+  if (!fs.existsSync(BOOKS_DIR)) {
+    fs.mkdirSync(BOOKS_DIR, { recursive: true });
+  }
+}
+
+const BOOK_MIME_TYPES = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.markdown': 'text/markdown; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.epub': 'application/epub+zip',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.mobi': 'application/x-mobipocket-ebook',
+  '.azw3': 'application/vnd.amazon.ebook',
+  '.cbz': 'application/vnd.comicbook+zip',
+};
+
+const ALLOWED_BOOK_FILE_EXTS = new Set(Object.keys(BOOK_MIME_TYPES));
+
+function saveBookCoverDataUrlToFile(dataUrl, prefix = 'bookcover') {
+  if (typeof dataUrl !== 'string') return dataUrl;
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/i.exec(dataUrl.trim());
+  if (!match) return dataUrl;
+  ensureBooksDir();
+  const ext = getProofExtFromMime(match[1]);
+  const safePrefix =
+    String(prefix || 'bookcover')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 24) || 'bookcover';
+  const unique = `${safePrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+  const filePath = path.join(BOOKS_DIR, unique);
+  fs.writeFileSync(filePath, Buffer.from(match[2], 'base64'));
+  return unique;
+}
+
 function getProofExtFromMime(mime) {
   const lower = String(mime || '').toLowerCase();
   if (lower.includes('png')) return '.png';
@@ -466,12 +738,135 @@ function extractEmbeddedProofsFromDb(db) {
       })
     : db.sacredScrolls;
 
+  const processImageArray = (arr, prefix) => {
+    if (!Array.isArray(arr)) return { arr, changed: false };
+    let changed = false;
+    const mapped = arr.map((u) => {
+      if (typeof u === 'string' && u.startsWith('data:image/')) {
+        migratedCount++;
+        changed = true;
+        return saveProofDataUrlToFile(u, prefix);
+      }
+      return u;
+    });
+    return { arr: changed ? mapped : arr, changed };
+  };
+
+  const nextJournals = Array.isArray(db.reflectionJournals)
+    ? db.reflectionJournals.map((j) => {
+        const res = processImageArray(j?.imageUris, 'journal');
+        return res.changed ? { ...j, imageUris: res.arr } : j;
+      })
+    : db.reflectionJournals;
+
+  const nextOptNotes = Array.isArray(db.optimizationNotes)
+    ? db.optimizationNotes.map((n) => {
+        const res = processImageArray(n?.imageUris, 'opt');
+        return res.changed ? { ...n, imageUris: res.arr } : n;
+      })
+    : db.optimizationNotes;
+
+  const nextBooks = Array.isArray(db.books)
+    ? db.books.map((bk) => {
+        if (!bk || typeof bk !== 'object') return bk;
+        let changed = false;
+        let nextCover = bk.coverImageUri;
+        if (typeof nextCover === 'string' && nextCover.startsWith('data:image/')) {
+          migratedCount++;
+          nextCover = saveBookCoverDataUrlToFile(nextCover, 'bookcover');
+          changed = true;
+        }
+        let nextHighlights = bk.highlights;
+        if (Array.isArray(nextHighlights)) {
+          let hlChanged = false;
+          const mappedHl = nextHighlights.map((hl) => {
+            const res = processImageArray(hl?.imageUris, 'bookhl');
+            if (res.changed) {
+              hlChanged = true;
+              return { ...hl, imageUris: res.arr };
+            }
+            return hl;
+          });
+          if (hlChanged) {
+            nextHighlights = mappedHl;
+            changed = true;
+          }
+        }
+        return changed ? { ...bk, coverImageUri: nextCover, highlights: nextHighlights } : bk;
+      })
+    : db.books;
+
+  let nextFinanceHub = db.financeHub;
+  if (db.financeHub && Array.isArray(db.financeHub.transactions)) {
+    let finChanged = false;
+    const mappedTxs = db.financeHub.transactions.map((tx) => {
+      const res = processImageArray(tx?.receiptImageUris, 'receipt');
+      if (res.changed) {
+        finChanged = true;
+        return { ...tx, receiptImageUris: res.arr };
+      }
+      return tx;
+    });
+    if (finChanged) {
+      nextFinanceHub = { ...db.financeHub, transactions: mappedTxs };
+    }
+  }
+
+  let nextNotesHub = db.notesHub;
+  if (db.notesHub && typeof db.notesHub === 'object') {
+    let notesChanged = false;
+    let nextDiary = db.notesHub.diaryEntries;
+    if (Array.isArray(nextDiary)) {
+      let diaryChanged = false;
+      const mappedDiary = nextDiary.map((d) => {
+        const res = processImageArray(d?.imageUris, 'diary');
+        if (res.changed) {
+          diaryChanged = true;
+          return { ...d, imageUris: res.arr };
+        }
+        return d;
+      });
+      if (diaryChanged) {
+        nextDiary = mappedDiary;
+        notesChanged = true;
+      }
+    }
+    let nextMindset = db.notesHub.mindsetNotes;
+    if (Array.isArray(nextMindset)) {
+      let mindsetChanged = false;
+      const mappedMindset = nextMindset.map((m) => {
+        const res = processImageArray(m?.imageUris, 'mindset');
+        if (res.changed) {
+          mindsetChanged = true;
+          return { ...m, imageUris: res.arr };
+        }
+        return m;
+      });
+      if (mindsetChanged) {
+        nextMindset = mappedMindset;
+        notesChanged = true;
+      }
+    }
+    if (notesChanged) {
+      nextNotesHub = {
+        ...db.notesHub,
+        diaryEntries: nextDiary,
+        mindsetNotes: nextMindset,
+      };
+    }
+  }
+
   if (migratedCount === 0) return { db, migratedCount: 0 };
   return {
     db: {
       ...db,
       dailyStrikes: nextStrikes,
+      reflectionJournals: nextJournals,
+      optimizationNotes: nextOptNotes,
       sacredScrolls: nextScrolls,
+      books: nextBooks,
+      financeHub: nextFinanceHub,
+      notesHub: nextNotesHub,
     },
     migratedCount,
   };
@@ -538,8 +933,38 @@ function collectReferencedProofNames(db) {
     }
   };
 
+  const inspectImageUris = (uris) => {
+    if (!Array.isArray(uris)) return;
+    for (const u of uris) {
+      const nm = normalizeProofBasename(u);
+      if (nm) referenced.add(nm);
+    }
+  };
+
   if (Array.isArray(db.dailyStrikes)) {
     for (const s of db.dailyStrikes) inspectStrike(s);
+  }
+  if (Array.isArray(db.reflectionJournals)) {
+    for (const j of db.reflectionJournals) inspectImageUris(j?.imageUris);
+  }
+  if (Array.isArray(db.optimizationNotes)) {
+    for (const n of db.optimizationNotes) inspectImageUris(n?.imageUris);
+  }
+  if (Array.isArray(db.books)) {
+    for (const bk of db.books) {
+      if (Array.isArray(bk?.highlights)) {
+        for (const hl of bk.highlights) inspectImageUris(hl?.imageUris);
+      }
+    }
+  }
+  if (Array.isArray(db.financeHub?.transactions)) {
+    for (const tx of db.financeHub.transactions) inspectImageUris(tx?.receiptImageUris);
+  }
+  if (Array.isArray(db.notesHub?.diaryEntries)) {
+    for (const d of db.notesHub.diaryEntries) inspectImageUris(d?.imageUris);
+  }
+  if (Array.isArray(db.notesHub?.mindsetNotes)) {
+    for (const m of db.notesHub.mindsetNotes) inspectImageUris(m?.imageUris);
   }
   if (Array.isArray(db.sacredScrolls)) {
     for (const sc of db.sacredScrolls) {
@@ -548,6 +973,9 @@ function collectReferencedProofNames(db) {
         const snap = JSON.parse(sc.snapshotJson);
         if (Array.isArray(snap?.strikes)) {
           for (const s of snap.strikes) inspectStrike(s);
+        }
+        if (Array.isArray(snap?.journals)) {
+          for (const j of snap.journals) inspectImageUris(j?.imageUris);
         }
       } catch {
         // Ignore malformed snapshot
@@ -680,6 +1108,74 @@ function pushTrayNotification(title, body, level = 'info') {
       body,
       level,
     });
+  } catch {
+    // Ignore
+  }
+}
+
+function pushPomoReminderFloatingPopup(title, body, playSound = true) {
+  if (NO_TRAY) return;
+  try {
+    writeJsonAtomic(TRAY_POMO_ALERT_PATH, {
+      active: true,
+      ts: Date.now(),
+      title,
+      body,
+      playSound: Boolean(playSound),
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+function clearPomoReminderFloatingPopup() {
+  if (NO_TRAY) return;
+  try {
+    if (fs.existsSync(TRAY_POMO_ALERT_PATH)) {
+      writeJsonAtomic(TRAY_POMO_ALERT_PATH, {
+        active: false,
+        ts: Date.now(),
+      });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function broadcastDaemonEvent(evt) {
+  if (!evt) return;
+  if (sseClients.size > 0) {
+    const line = `data: ${JSON.stringify(evt)}\n\n`;
+    for (const clientRes of sseClients) {
+      try {
+        clientRes.write(line);
+      } catch {
+        sseClients.delete(clientRes);
+      }
+    }
+  } else {
+    pendingTrayAction = evt;
+  }
+}
+
+function writePomoWidgetFile(stateObj) {
+  try {
+    ensureDataDir();
+    writeJsonAtomic(TRAY_POMO_WIDGET_PATH, stateObj);
+  } catch {
+    // Ignore
+  }
+}
+
+function clearPomoWidgetFile() {
+  latestPomoWidgetState = null;
+  try {
+    if (fs.existsSync(TRAY_POMO_WIDGET_PATH)) {
+      writeJsonAtomic(TRAY_POMO_WIDGET_PATH, {
+        visible: false,
+        updatedAtMs: Date.now(),
+      });
+    }
   } catch {
     // Ignore
   }
@@ -1035,19 +1531,23 @@ function runBackgroundEvaluation(triggerReason = 'watchdog') {
       lastReminderSent = { shiftDateStr: pendingInfo.shiftDateStr, thirtyMin: false, tenMin: false };
     }
     const cutoffStr = formatHHMM(pendingInfo.cutoffMs);
+    const neglectFinding = pendingInfo.findings.find((f) => f.lawId === 'LAW_RITUAL_NEGLECT');
+    const neglectHint = neglectFinding
+      ? ` Có ${neglectFinding.neglectAtRiskItems?.length || 1} Nghi Thức ở mốc cuối (1 lần nữa không làm sẽ tính vi phạm!).`
+      : '';
     if (pendingInfo.minutesLeft <= 10 && !lastReminderSent.tenMin) {
       lastReminderSent.tenMin = true;
       lastReminderSent.thirtyMin = true;
       pushTrayNotification(
         `KHẨN: Còn ${pendingInfo.minutesLeft} phút trước giờ chốt (${cutoffStr})!`,
-        `Vẫn còn ${pendingInfo.findings.length} mục Luật Núi chưa hoàn thành. Hoàn thành ngay kẻo mất Streak!`,
+        `Vẫn còn ${pendingInfo.findings.length} mục Luật Núi chưa hoàn thành.${neglectHint} Hoàn thành ngay kẻo mất Streak!`,
         'warning'
       );
     } else if (pendingInfo.minutesLeft <= 30 && !lastReminderSent.thirtyMin) {
       lastReminderSent.thirtyMin = true;
       pushTrayNotification(
         `Nhắc nhở: Còn ${pendingInfo.minutesLeft} phút đến giờ chốt (${cutoffStr})`,
-        `Bạn còn ${pendingInfo.findings.length} mục chưa xong hôm nay.`,
+        `Bạn còn ${pendingInfo.findings.length} mục chưa xong hôm nay.${neglectHint}`,
         'warning'
       );
     }
@@ -1084,6 +1584,40 @@ function runBackgroundEvaluation(triggerReason = 'watchdog') {
             'Dừng leo núi ngay! Ăn uống, chuẩn bị tư trang và di chuyển đi làm đúng giờ.',
             'warning'
           );
+        }
+      }
+    }
+  }
+
+  // Kiểm tra Nhắc Vào Pomodoro Chủ Động sau khi đã đánh dấu tan ca / đi làm về
+  if (triggerReason === 'watchdog') {
+    const isPomoRunningNow = Boolean(
+      livePomodoroTrayState?.active &&
+        livePomodoroTrayState?.running &&
+        now - (livePomodoroTrayState?.updatedAt || 0) < 90_000
+    );
+    if (isPomoRunningNow) {
+      lastPomoActivityAtMs = now;
+      clearPomoReminderFloatingPopup();
+    } else {
+      const idleStatus = evaluatePomoIdleReminderStatus({
+        db: activeDb,
+        nowMs: now,
+        isPomoRunning: false,
+        lastActivityOverrideMs: lastPomoActivityAtMs,
+        lastRemindedAtMs: lastPomoIdleRemindedAtMs,
+        fallbackStartMs: SERVER_BOOT_AT_MS,
+      });
+      if (idleStatus.shouldTriggerNow) {
+        lastPomoIdleRemindedAtMs = now;
+        const pomoCfg = getPomoIdleReminderConfig(activeDb);
+        const title = `Đã ${Math.max(1, idleStatus.idleMins)} phút chưa bật Pomodoro!`;
+        const body =
+          'Sau tan ca bạn chưa chạy Pomodoro — Quỹ Thời Gian đang tính là lãng phí. Vào Công Phá / Việc Vặt bật Pomodoro ngay hoặc ghi bù!';
+        if (pomoCfg.showDesktopFloatingPopup !== false) {
+          pushPomoReminderFloatingPopup(title, body, pomoCfg.playSoundAlert !== false);
+        } else {
+          pushTrayNotification(`⏱️ ${title}`, body, 'warning');
         }
       }
     }
@@ -1264,7 +1798,10 @@ foreach ($p in $procs) {
   await runPowerShell(psScript);
 }
 
-async function tryFocusExistingAppWindow() {
+async function tryFocusExistingAppWindow(preferElectronOnly = false) {
+  const procFilter = preferElectronOnly
+    ? `$_.ProcessName -eq 'electron' -and ($_.MainWindowTitle -like "*Lên Núi*" -or $_.MainWindowTitle -like "*LÊN NÚI*" -or $_.MainWindowTitle -like "*ASCEND THE MOUNTAIN*")`
+    : `$_.MainWindowTitle -like "*Lên Núi*" -or $_.MainWindowTitle -like "*LÊN NÚI*" -or $_.MainWindowTitle -like "*ASCEND THE MOUNTAIN*" -or $_.MainWindowTitle -like "*Flow vượt giờ*"`;
   const psScript = `
 Add-Type -TypeDefinition @"
 using System;
@@ -1274,13 +1811,21 @@ public class WinFocus {
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }
 "@
-$procs = Get-Process | Where-Object { $_.MainWindowTitle -like "*LÊN NÚI*" -or $_.MainWindowTitle -like "*ASCEND THE MOUNTAIN*" }
+$procs = Get-Process | Where-Object { ${procFilter} }
 foreach ($p in $procs) {
   if ($p.MainWindowHandle -ne 0) {
-    [WinFocus]::ShowWindow($p.MainWindowHandle, 9) | Out-Null
-    [WinFocus]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+    $h = $p.MainWindowHandle
+    [WinFocus]::ShowWindow($h, 9) | Out-Null
+    [WinFocus]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
+    [WinFocus]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x0003) | Out-Null
+    [WinFocus]::BringWindowToTop($h) | Out-Null
+    [WinFocus]::SetForegroundWindow($h) | Out-Null
     Write-Output "FOCUSED"
     exit 0
   }
@@ -1289,6 +1834,100 @@ Write-Output "NONE"
 `;
   const res = await runPowerShell(psScript);
   return res.ok && res.stdout.includes('FOCUSED');
+}
+
+function findElectronExecutable() {
+  if (process.env.LEN_NUI_USE_BROWSER_HOST === '1') return null;
+  const candidate = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+  if (fs.existsSync(candidate)) return candidate;
+  return null;
+}
+
+const STREAM_PROCESS_NAMES = new Set([
+  'obs64',
+  'obs32',
+  'obs',
+  'streamlabs obs',
+  'streamlabs',
+  'discord',
+  'discordptb',
+  'discordcanary',
+  'zoom',
+  'teams',
+  'ms-teams',
+  'webex',
+  'ciscowebexstart',
+  'bdcam',
+  'bandicam',
+  'camtasia',
+  'camrecorder',
+  'loom',
+  'xsplit',
+  'xsplit.core',
+  'action',
+  'screenrec',
+  'fraps',
+  'nvidia broadcast',
+  'skype',
+  'obs-ffmpeg-mux',
+]);
+
+const STREAM_TITLE_REGEX =
+  /(google meet|\bmeet\s*[-–]|discord|zoom meeting|microsoft teams|studystream|study together|obs\s+\d|streamlabs|twitch|youtube studio|streamyard|restream|screen\s*shar|chia sẻ màn hình|đang ghi hình|live\s*stream)/i;
+
+let cachedStreamShieldProbe = { checkedAt: 0, detectedApps: [] };
+
+export function classifyStreamAppsFromProcessList(procList) {
+  const detected = [];
+  const seen = new Set();
+  for (const p of Array.isArray(procList) ? procList : []) {
+    const pName = String(p?.ProcessName || '').trim();
+    const pLower = pName.toLowerCase();
+    const title = String(p?.MainWindowTitle || '').trim();
+    if (!pLower) continue;
+    // Never falsely trigger on our own app window
+    if (/lên núi|ascend the mountain/i.test(title)) continue;
+
+    let reason = '';
+    if (STREAM_PROCESS_NAMES.has(pLower)) {
+      reason = `Ứng dụng live stream / họp nhóm (${pName})`;
+    } else if (title && STREAM_TITLE_REGEX.test(title)) {
+      reason = `Cửa sổ họp / live stream ("${title.slice(0, 48)}")`;
+    }
+    if (reason) {
+      const key = `${pLower}:${title.slice(0, 30)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        detected.push({ processName: pName, title, reason });
+      }
+    }
+  }
+  return detected;
+}
+
+async function detectActiveStreamApps(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && now - cachedStreamShieldProbe.checkedAt < 3500) {
+    return cachedStreamShieldProbe.detectedApps;
+  }
+  if (SKIP_OS_SIDE_EFFECTS || process.platform !== 'win32') {
+    cachedStreamShieldProbe = { checkedAt: now, detectedApps: [] };
+    return [];
+  }
+  // Query ALL processes (not just MainWindowTitle != "") so tray/minimized Discord, OBS, Zoom, Teams are ALWAYS detected!
+  const ps = `Get-Process | Select-Object ProcessName, MainWindowTitle | ConvertTo-Json -Compress`;
+  const out = await runPowerShell(ps);
+  let apps = [];
+  if (out.ok && out.stdout) {
+    try {
+      const parsed = JSON.parse(out.stdout);
+      apps = classifyStreamAppsFromProcessList(Array.isArray(parsed) ? parsed : [parsed]);
+    } catch {
+      apps = [];
+    }
+  }
+  cachedStreamShieldProbe = { checkedAt: now, detectedApps: apps };
+  return apps;
 }
 
 function findNativeAppHostExecutable() {
@@ -1334,10 +1973,32 @@ async function focusOrLaunchDesktopWindow(url = `http://127.0.0.1:${actualPort}`
   if (NO_WINDOW) return;
   ensureDataDir();
 
-  const focused = await tryFocusExistingAppWindow();
+  const electronExe = findElectronExecutable();
+  const focused = await tryFocusExistingAppWindow(Boolean(electronExe));
   if (focused) {
     logDaemon('Focused existing desktop window');
     return;
+  }
+
+  // Prefer Electron Native Host when available so Windows Kernel Stream Shield (WDA_EXCLUDEFROMCAPTURE) works natively!
+  if (electronExe) {
+    console.log(`[LÊN NÚI DESKTOP] Đang mở cửa sổ Electron Native (hỗ trợ Lá Chắn Live Stream OS) tại: ${url}`);
+    logDaemon(`Launching Electron native window (${url})`);
+    try {
+      const child = spawn(electronExe, [ROOT], {
+        cwd: ROOT,
+        detached: true,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          LEN_NUI_SERVER_URL: url,
+        },
+      });
+      child.unref();
+      return;
+    } catch (err) {
+      logDaemon(`Electron launch warning (${String(err)}), falling back to browser host`);
+    }
   }
 
   // If a headless/windowless instance is holding desktop-window-profile lockfile without any window, clear it first
@@ -1389,13 +2050,24 @@ async function focusOrLaunchDesktopWindow(url = `http://127.0.0.1:${actualPort}`
   await runPowerShell(`Start-Process "${url}"`);
 }
 
+function isTrayHelperAlive() {
+  return Boolean(
+    process.platform === 'win32' &&
+      !NO_TRAY &&
+      !SKIP_OS_SIDE_EFFECTS &&
+      trayChild &&
+      !trayChild.killed &&
+      trayChild.exitCode === null
+  );
+}
+
 function startTrayHelper(port) {
   if (NO_TRAY || SKIP_OS_SIDE_EFFECTS || process.platform !== 'win32') return;
   if (!fs.existsSync(TRAY_PS1_PATH)) return;
-  if (trayChild && !trayChild.killed) return;
+  if (isTrayHelperAlive()) return;
 
   try {
-    trayChild = spawn(
+    const child = spawn(
       'powershell.exe',
       [
         '-NoProfile',
@@ -1415,12 +2087,31 @@ function startTrayHelper(port) {
       ],
       {
         cwd: ROOT,
-        detached: true,
+        detached: false,
         windowsHide: true,
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
       }
     );
-    trayChild.unref();
+    trayChild = child;
+    let errBuf = '';
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        if (errBuf.length < 2000) errBuf += String(chunk);
+      });
+    }
+    child.on('exit', (code, signal) => {
+      if (trayChild === child) trayChild = null;
+      logDaemon(
+        `Tray helper exited (code=${code}, signal=${signal})${
+          errBuf.trim() ? `: ${errBuf.trim().slice(0, 400)}` : ''
+        }`
+      );
+    });
+    child.on('error', (err) => {
+      if (trayChild === child) trayChild = null;
+      logDaemon(`Tray helper spawn error: ${err?.message || err}`);
+    });
+    logDaemon(`Started tray-helper.ps1 (PID ${child.pid})`);
   } catch (err) {
     console.warn('[LÊN NÚI DAEMON] Không thể khởi tạo Tray Icon:', err);
   }
@@ -1467,7 +2158,7 @@ function readJsonBody(req, maxBytes = 35 * 1024 * 1024) {
   });
 }
 
-function checkExistingDaemon(port) {
+function getExistingDaemonInfo(port) {
   return new Promise((resolve) => {
     const req = http.get(`http://127.0.0.1:${port}/api/daemon/status`, { timeout: 1200 }, (res) => {
       let body = '';
@@ -1477,18 +2168,27 @@ function checkExistingDaemon(port) {
       res.on('end', () => {
         try {
           const parsed = JSON.parse(body);
-          resolve(Boolean(res.statusCode === 200 && parsed?.ok));
+          resolve({
+            running: Boolean(res.statusCode === 200 && parsed?.ok),
+            serverVersion: typeof parsed?.serverVersion === 'string' ? parsed.serverVersion : '',
+            pid: parsed?.pid || null,
+          });
         } catch {
-          resolve(false);
+          resolve({ running: false, serverVersion: '', pid: null });
         }
       });
     });
-    req.on('error', () => resolve(false));
+    req.on('error', () => resolve({ running: false, serverVersion: '', pid: null }));
     req.on('timeout', () => {
       req.destroy();
-      resolve(false);
+      resolve({ running: false, serverVersion: '', pid: null });
     });
   });
+}
+
+async function checkExistingDaemon(port) {
+  const info = await getExistingDaemonInfo(port);
+  return info.running;
 }
 
 function sendPostToDaemon(port, endpoint) {
@@ -1527,7 +2227,13 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname.startsWith('/api/')) {
     const reqOrigin = req.headers.origin;
-    if (reqOrigin && !isAllowedLocalOrigin(reqOrigin)) {
+    const isExtensionBridgeReadRoute =
+      pathname === '/api/vault-bridge/status' || pathname === '/api/vault-bridge/match';
+    const originAllowed = isExtensionBridgeReadRoute
+      ? isAllowedVaultBridgeOrigin(reqOrigin)
+      : isAllowedLocalOrigin(reqOrigin);
+
+    if (reqOrigin && !originAllowed) {
       res.statusCode = 403;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(
@@ -1538,18 +2244,165 @@ const server = http.createServer(async (req, res) => {
       );
       return;
     }
-    if (reqOrigin && isAllowedLocalOrigin(reqOrigin)) {
+    if (reqOrigin && originAllowed) {
       res.setHeader('Access-Control-Allow-Origin', reqOrigin);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      isExtensionBridgeReadRoute ? 'Content-Type, X-Vault-Bridge-Token' : 'Content-Type'
+    );
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    /* --- SECURE PASSWORD VAULT BRIDGE & STDIN AUTO-TYPE ROUTES --- */
+    if (pathname.startsWith('/api/vault-bridge/')) {
+      // Auto-expire volatile RAM session whenever TTL elapses
+      if (
+        vaultBridgeRamSession.unlocked &&
+        vaultBridgeRamSession.expiresAtMs > 0 &&
+        Date.now() > vaultBridgeRamSession.expiresAtMs
+      ) {
+        clearVaultBridgeRam();
+      }
+
+      if (pathname === '/api/vault-bridge/status' && req.method === 'GET') {
+        const token = req.headers['x-vault-bridge-token'];
+        if (!verifyVaultBridgeToken(token)) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ ok: false, error: 'Sai hoặc thiếu Mã Ghép Nối (Pairing Token).' }));
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            ok: true,
+            paired: true,
+            unlocked: vaultBridgeRamSession.unlocked,
+            syncedCount: vaultBridgeRamSession.unlocked ? vaultBridgeRamSession.entries.length : 0,
+            expiresAtMs: vaultBridgeRamSession.expiresAtMs,
+          })
+        );
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/match' && req.method === 'POST') {
+        const token = req.headers['x-vault-bridge-token'];
+        if (!verifyVaultBridgeToken(token)) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ ok: false, error: 'Sai hoặc thiếu Mã Ghép Nối (Pairing Token).' }));
+          return;
+        }
+        if (!vaultBridgeRamSession.unlocked) {
+          res.end(JSON.stringify({ ok: true, unlocked: false, matches: [] }));
+          return;
+        }
+        const body = await readJsonBody(req);
+        const targetUrl = String(body?.url || body?.origin || '').trim();
+        const matches = vaultBridgeRamSession.entries
+          .filter((entry) => matchVaultEntryForHost(entry, targetUrl))
+          .map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            username: entry.username || '',
+            password: entry.password || '',
+            totp: entry.totpSecret ? computeServerTotp6(entry.totpSecret) : null,
+          }));
+        res.end(JSON.stringify({ ok: true, unlocked: true, matches }));
+        return;
+      }
+
+      // All management routes below are STRICTLY localhost Super App ONLY!
+      if (pathname === '/api/vault-bridge/pairing-info' && req.method === 'GET') {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            serverUrl: `http://127.0.0.1:${actualPort}`,
+            pairingToken: getOrCreateVaultBridgeToken(),
+            extensionDir: VAULT_EXTENSION_DIR,
+            extensionExists: fs.existsSync(path.join(VAULT_EXTENSION_DIR, 'manifest.json')),
+            unlocked: vaultBridgeRamSession.unlocked,
+            syncedCount: vaultBridgeRamSession.entries.length,
+            expiresAtMs: vaultBridgeRamSession.expiresAtMs,
+          })
+        );
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/rotate-token' && req.method === 'POST') {
+        const nextToken = rotateVaultBridgeToken();
+        res.end(JSON.stringify({ ok: true, pairingToken: nextToken }));
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/sync' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const rawEntries = Array.isArray(body?.entries) ? body.entries : [];
+        const ttlMins = Math.max(1, Math.min(120, Number(body?.ttlMins) || 5));
+        const cleanEntries = rawEntries
+          .filter((e) => e && typeof e === 'object')
+          .map((e) => ({
+            id: String(e.id || ''),
+            title: String(e.title || ''),
+            username: String(e.username || ''),
+            password: String(e.password || ''),
+            urls: Array.isArray(e.urls) ? e.urls.map(String).filter(Boolean) : [],
+            totpSecret: typeof e.totpSecret === 'string' && e.totpSecret.trim() ? e.totpSecret.trim() : undefined,
+          }));
+        vaultBridgeRamSession = {
+          unlocked: true,
+          entries: cleanEntries,
+          expiresAtMs: Date.now() + ttlMins * 60_000,
+        };
+        res.end(
+          JSON.stringify({
+            ok: true,
+            syncedCount: cleanEntries.length,
+            expiresAtMs: vaultBridgeRamSession.expiresAtMs,
+          })
+        );
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/lock' && req.method === 'POST') {
+        clearVaultBridgeRam();
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/auto-type' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const result = await runSecureStdinAutoType({
+          username: String(body?.username || ''),
+          password: String(body?.password || ''),
+          pressEnter: Boolean(body?.pressEnter),
+          switchPrevWindow: body?.switchPrevWindow !== false,
+          delayMs: Number(body?.delayMs) || 350,
+        });
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (pathname === '/api/vault-bridge/open-extension-folder' && req.method === 'POST') {
+        if (!SKIP_OS_SIDE_EFFECTS && process.platform === 'win32' && fs.existsSync(VAULT_EXTENSION_DIR)) {
+          try {
+            spawn('explorer.exe', [VAULT_EXTENSION_DIR], { detached: true, stdio: 'ignore' }).unref();
+          } catch {
+            // Ignore explorer launch errors
+          }
+        }
+        res.end(JSON.stringify({ ok: true, folder: VAULT_EXTENSION_DIR }));
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end(JSON.stringify({ ok: false, error: 'Unknown vault bridge endpoint.' }));
+      return;
+    }
 
     if (pathname === '/api/db' && req.method === 'GET') {
       const result = runBackgroundEvaluation('api-db-get');
@@ -1569,7 +2422,7 @@ const server = http.createServer(async (req, res) => {
         const now = Date.now();
         const extracted = extractEmbeddedProofsFromDb(body.data);
         const incoming = extracted.db;
-        const existingDb = readJsonSafe(DB_PATH);
+        const existingDb = cachedLastDb || readJsonSafe(DB_PATH);
         const allowEmptyOverwrite = body?.allowEmptyOverwrite === true;
 
         if (
@@ -1611,10 +2464,19 @@ const server = http.createServer(async (req, res) => {
         );
         isMonkModeLocked = Boolean(incoming.session.isMonkModeOn);
         writeJsonAtomic(DB_PATH, incoming);
+        cachedLastDb = incoming;
         dbUpdatedAt = now;
-        recordHeartbeat(now, incoming.session.maxObservedAt);
-        const pendingInfo = getCurrentPendingObligations(incoming, now);
-        updateTrayStatus(incoming, pendingInfo);
+        res.end(JSON.stringify({ ok: true, path: DB_PATH }));
+        setImmediate(() => {
+          try {
+            recordHeartbeat(now, incoming.session.maxObservedAt);
+            const pendingInfo = getCurrentPendingObligations(incoming, now);
+            updateTrayStatus(incoming, pendingInfo);
+          } catch {
+            // ignore async tray update error
+          }
+        });
+        return;
       }
       res.end(JSON.stringify({ ok: true, path: DB_PATH }));
       return;
@@ -1656,6 +2518,243 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/books/upload-cover' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const dataUrl = body?.dataUrl;
+      if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, error: 'Dữ liệu ảnh bìa sách không hợp lệ.' }));
+        return;
+      }
+      const filename = saveBookCoverDataUrlToFile(dataUrl, body?.prefix || 'bookcover');
+      res.end(JSON.stringify({ ok: true, filename, url: `/api/books/files/${encodeURIComponent(filename)}` }));
+      return;
+    }
+
+    if (pathname === '/api/books/upload-file' && req.method === 'POST') {
+      ensureBooksDir();
+      const rawOriginal = String(urlObj.searchParams.get('name') || 'book.pdf').trim();
+      const originalName = path.basename(rawOriginal) || 'book.pdf';
+      const rawExt = path.extname(originalName).toLowerCase();
+      const safeExt = ALLOWED_BOOK_FILE_EXTS.has(rawExt) ? rawExt : '.pdf';
+      const uniqueName = `bookfile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${safeExt}`;
+      const targetPath = path.join(BOOKS_DIR, uniqueName);
+      const maxBookBytes = 200 * 1024 * 1024; // 200MB max
+
+      let totalBytes = 0;
+      let aborted = false;
+      const writeStream = fs.createWriteStream(targetPath);
+
+      await new Promise((resolve) => {
+        const failAndCleanup = (statusCode, errorMsg) => {
+          if (aborted) return;
+          aborted = true;
+          try {
+            writeStream.destroy();
+          } catch {
+            // ignore
+          }
+          try {
+            if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+          } catch {
+            // ignore
+          }
+          res.statusCode = statusCode;
+          res.end(JSON.stringify({ ok: false, error: errorMsg }));
+          resolve();
+        };
+
+        req.on('data', (chunk) => {
+          if (aborted) return;
+          totalBytes += chunk.length;
+          if (totalBytes > maxBookBytes) {
+            failAndCleanup(413, 'Tệp sách vượt quá giới hạn 200MB.');
+            return;
+          }
+          if (!writeStream.write(chunk)) {
+            req.pause();
+            writeStream.once('drain', () => {
+              if (!aborted) req.resume();
+            });
+          }
+        });
+
+        req.on('error', () => {
+          failAndCleanup(500, 'Lỗi nhận dữ liệu tệp sách.');
+        });
+
+        writeStream.on('error', () => {
+          failAndCleanup(500, 'Không thể ghi tệp sách vào thư mục dữ liệu.');
+        });
+
+        req.on('end', () => {
+          if (aborted) return;
+          if (totalBytes <= 0) {
+            failAndCleanup(400, 'Tệp sách rỗng.');
+            return;
+          }
+          writeStream.end(() => {
+            if (aborted) return;
+            const mimeType =
+              BOOK_MIME_TYPES[safeExt] ||
+              String(req.headers['content-type'] || 'application/octet-stream');
+            res.end(
+              JSON.stringify({
+                ok: true,
+                filename: uniqueName,
+                originalName,
+                sizeBytes: totalBytes,
+                mimeType,
+                url: `/api/books/files/${encodeURIComponent(uniqueName)}`,
+              })
+            );
+            resolve();
+          });
+        });
+      });
+      return;
+    }
+
+    if (pathname === '/api/books/delete-file' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawName = String(body?.filename || '').trim();
+      const safeName = path.basename(rawName);
+      if (!safeName || safeName !== rawName || safeName.includes('..')) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ ok: false, error: 'Tên tệp không hợp lệ.' }));
+        return;
+      }
+      const targetPath = path.join(BOOKS_DIR, safeName);
+      try {
+        if (fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
+          fs.unlinkSync(targetPath);
+        }
+        res.end(JSON.stringify({ ok: true }));
+      } catch {
+        res.end(JSON.stringify({ ok: false }));
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/api/books/files/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      let rawName = '';
+      try {
+        rawName = decodeURIComponent(pathname.slice('/api/books/files/'.length));
+      } catch {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Tên tệp không hợp lệ.' }));
+        return;
+      }
+      const safeName = path.basename(rawName);
+      if (!safeName || safeName !== rawName || safeName.includes('..')) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'Tên tệp không hợp lệ.' }));
+        return;
+      }
+      const assetPath = path.join(BOOKS_DIR, safeName);
+      if (!fs.existsSync(assetPath) || !fs.statSync(assetPath).isFile()) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'Không tìm thấy tệp sách hoặc ảnh bìa.' }));
+        return;
+      }
+      const stat = fs.statSync(assetPath);
+      const ext = path.extname(safeName).toLowerCase();
+      const contentType = BOOK_MIME_TYPES[ext] || 'application/octet-stream';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+        const [startRaw, endRaw] = rangeHeader.replace(/^bytes=/, '').split('-');
+        const start = startRaw ? parseInt(startRaw, 10) : 0;
+        const end = endRaw ? Math.min(stat.size - 1, parseInt(endRaw, 10)) : stat.size - 1;
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= stat.size) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${stat.size}`);
+          res.end();
+          return;
+        }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        fs.createReadStream(assetPath, { start, end }).pipe(res);
+        return;
+      }
+
+      res.setHeader('Content-Length', String(stat.size));
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      fs.createReadStream(assetPath).pipe(res);
+      return;
+    }
+
+    if (pathname === '/api/os/open-external' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (body?.url && typeof body.url === 'string') {
+        const cleanUrl = body.url.trim();
+        if (!/^https?:\/\//i.test(cleanUrl)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: 'Chỉ hỗ trợ liên kết http:// hoặc https://.' }));
+          return;
+        }
+        if (!SKIP_OS_SIDE_EFFECTS && process.platform === 'win32') {
+          const esc = cleanUrl.replace(/'/g, "''");
+          await runPowerShell(`Start-Process '${esc}'`);
+        }
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (body?.bookFileUri && typeof body.bookFileUri === 'string') {
+        const stripped = body.bookFileUri
+          .trim()
+          .replace(/^\/?api\/books\/files\//i, '')
+          .replace(/^\/+/, '');
+        const safeName = path.basename(stripped);
+        if (!safeName || safeName !== stripped || safeName.includes('..')) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ ok: false, error: 'Tên tệp sách không hợp lệ.' }));
+          return;
+        }
+        const targetPath = path.join(BOOKS_DIR, safeName);
+        if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ ok: false, error: 'Không tìm thấy tệp sách trên ổ cứng.' }));
+          return;
+        }
+        if (!SKIP_OS_SIDE_EFFECTS && process.platform === 'win32') {
+          const esc = targetPath.replace(/'/g, "''");
+          await runPowerShell(`Start-Process -FilePath '${esc}'`);
+        }
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.statusCode = 400;
+      res.end(JSON.stringify({ ok: false, error: 'Thiếu đường dẫn cần mở.' }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/stream-shield-status' && req.method === 'GET') {
+      const force = urlObj.searchParams.get('force') === '1';
+      const detectedApps = await detectActiveStreamApps(force);
+      res.end(
+        JSON.stringify({
+          ok: true,
+          streamingDetected: detectedApps.length > 0,
+          detectedApps,
+          checkedAt: Date.now(),
+        })
+      );
+      return;
+    }
+
     if (pathname === '/api/daemon/status' && req.method === 'GET') {
       const db = readJsonSafe(DB_PATH);
       const now = Date.now();
@@ -1664,6 +2763,7 @@ const server = http.createServer(async (req, res) => {
       res.end(
         JSON.stringify({
           ok: true,
+          serverVersion: DAEMON_API_VERSION,
           pid: process.pid,
           port: actualPort,
           startedAt,
@@ -1796,9 +2896,166 @@ const server = http.createServer(async (req, res) => {
             updatedAt: Date.now(),
           }
         : null;
+      if (livePomodoroTrayState?.running) {
+        lastPomoActivityAtMs = Date.now();
+        clearPomoReminderFloatingPopup();
+      }
       const db = readJsonSafe(DB_PATH);
       const pendingInfo = db?.session ? getCurrentPendingObligations(db, Date.now()) : null;
       updateTrayStatus(db, pendingInfo);
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write(`: connected ${Date.now()}\n\n`);
+      sseClients.add(res);
+      const keepAlive = setInterval(() => {
+        try {
+          res.write(`: ping ${Date.now()}\n\n`);
+        } catch {
+          clearInterval(keepAlive);
+          sseClients.delete(res);
+        }
+      }, 25000);
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (pathname === '/api/daemon/pomo-widget-state' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const now = Date.now();
+      const visible = Boolean(body?.visible);
+      const validCorners = new Set(['bottom-right', 'bottom-left', 'top-right', 'top-left']);
+      const corner = validCorners.has(body?.corner) ? body.corner : 'bottom-right';
+
+      if (!visible) {
+        clearPomoWidgetFile();
+      } else {
+        const sanitized = {
+          visible: true,
+          updatedAtMs: Number(body?.updatedAtMs) > 0 ? Number(body.updatedAtMs) : now,
+          mode: body?.mode === 'FLOWTIME' ? 'FLOWTIME' : 'POMODORO',
+          running: Boolean(body?.running),
+          isOvertime: Boolean(body?.isOvertime),
+          isBreak: Boolean(body?.isBreak),
+          isSideQuest: Boolean(body?.isSideQuest),
+          strikeTitle: String(body?.strikeTitle || 'Đang tập trung').slice(0, 120),
+          pomoSecondsLeft: Math.max(0, Math.round(Number(body?.pomoSecondsLeft) || 0)),
+          pomoTotalSeconds: Math.max(1, Math.round(Number(body?.pomoTotalSeconds) || 1500)),
+          overtimeSeconds: Math.max(0, Math.round(Number(body?.overtimeSeconds) || 0)),
+          flowElapsedSeconds: Math.max(0, Math.round(Number(body?.flowElapsedSeconds) || 0)),
+          pomoSelectedMins: Math.max(1, Math.round(Number(body?.pomoSelectedMins) || 25)),
+          allowFlowOvertime: body?.allowFlowOvertime !== false,
+          corner,
+        };
+        latestPomoWidgetState = sanitized;
+        writePomoWidgetFile(sanitized);
+        if (sanitized.running && !sanitized.isBreak) {
+          lastPomoActivityAtMs = now;
+          clearPomoReminderFloatingPopup();
+        }
+      }
+
+      if (visible && !isTrayHelperAlive()) {
+        startTrayHelper(actualPort);
+      }
+      const nativeTrayActive = isTrayHelperAlive();
+      res.end(JSON.stringify({ ok: true, visible, nativeTrayActive }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/pomo-widget-action' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const action = String(body?.action || '').toUpperCase();
+      const validCorners = new Set(['bottom-right', 'bottom-left', 'top-right', 'top-left']);
+      const corner = validCorners.has(body?.corner) ? body.corner : undefined;
+      const now = Date.now();
+
+      if (action === 'CLOSE_WIDGET') {
+        clearPomoWidgetFile();
+      } else if (action === 'SET_CORNER' && corner && latestPomoWidgetState) {
+        latestPomoWidgetState = {
+          ...latestPomoWidgetState,
+          corner,
+          updatedAtMs: now,
+        };
+        writePomoWidgetFile(latestPomoWidgetState);
+      }
+
+      // Broadcast SSE BEFORE OS window focus so the React UI jumps straight into FocusChamberView in <10ms!
+      broadcastDaemonEvent({
+        id: now,
+        type: 'WIDGET_ACTION',
+        action,
+        corner,
+      });
+
+      if (action === 'FOCUS_APP') {
+        await focusOrLaunchDesktopWindow(`http://127.0.0.1:${actualPort}`);
+      }
+
+      res.end(JSON.stringify({ ok: true, action, corner }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/pomo-reminder-action' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const action = String(body?.action || 'DISMISS').toUpperCase();
+      const now = Date.now();
+      clearPomoReminderFloatingPopup();
+      lastPomoIdleRemindedAtMs = now;
+
+      if (action === 'OPEN_POMO') {
+        broadcastDaemonEvent({ id: now, type: 'OPEN_POMO_REMINDER' });
+        await focusOrLaunchDesktopWindow(`http://127.0.0.1:${actualPort}`);
+        res.end(JSON.stringify({ ok: true, action: 'OPEN_POMO' }));
+        return;
+      }
+
+      if (action === 'SNOOZE') {
+        let snoozeUntil = now + Math.max(5, Math.min(240, Number(body?.mins) || 30)) * 60000;
+        const db = readJsonSafe(DB_PATH);
+        if (db && db.session) {
+          const cfg = getPomoIdleReminderConfig(db);
+          const lawCfg = getLawConfig(db);
+          const nightStart = getEffectiveNightStartTime(lawCfg);
+          const shiftDate = getShiftDateStr(now, lawCfg.workShiftMode, nightStart);
+          if (body?.untilEndOfShift) {
+            snoozeUntil = getShiftEndOfDayMs(shiftDate, lawCfg.workShiftMode, nightStart);
+          }
+          db.session.pomoIdleReminderConfig = {
+            ...cfg,
+            snoozedUntilMs: snoozeUntil,
+          };
+          writeJsonAtomic(DB_PATH, db);
+          dbUpdatedAt = now;
+        }
+        res.end(JSON.stringify({ ok: true, action: 'SNOOZE', snoozedUntilMs: snoozeUntil }));
+        return;
+      }
+
+      res.end(JSON.stringify({ ok: true, action: 'DISMISS' }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/pomo-reminder-test' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const mins = Math.max(1, Number(body?.idleMins) || 20);
+      pushPomoReminderFloatingPopup(
+        `Đã ${mins} phút chưa bật Pomodoro! (Thử nghiệm)`,
+        'Thẻ nổi luôn nằm trên cùng các ứng dụng Windows khác — bấm "Vào App & Bật Pomodoro Ngay" để vào việc tức thì!',
+        body?.playSound !== false
+      );
       res.end(JSON.stringify({ ok: true }));
       return;
     }
@@ -1809,7 +3066,18 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ ok: true, openedWindow: true }));
         return;
       }
-      pendingTrayAction = { id: Date.now(), type: 'TOGGLE_POMO' };
+      broadcastDaemonEvent({ id: Date.now(), type: 'TOGGLE_POMO' });
+      res.end(JSON.stringify({ ok: true, queued: true }));
+      return;
+    }
+
+    if (pathname === '/api/daemon/tray-widget-toggle' && req.method === 'POST') {
+      if (!livePomodoroTrayState?.active) {
+        await focusOrLaunchDesktopWindow(`http://127.0.0.1:${actualPort}`);
+        res.end(JSON.stringify({ ok: true, openedWindow: true }));
+        return;
+      }
+      broadcastDaemonEvent({ id: Date.now(), type: 'WIDGET_ACTION', action: 'TOGGLE_WIDGET' });
       res.end(JSON.stringify({ ok: true, queued: true }));
       return;
     }
@@ -1822,7 +3090,10 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/daemon/quit' && req.method === 'POST') {
       res.end(JSON.stringify({ ok: true }));
+      clearVaultBridgeRam();
       flushShutdownTimestamps();
+      clearPomoWidgetFile();
+      clearPomoReminderFloatingPopup();
       if (watchdogTimer) clearInterval(watchdogTimer);
       if (processGuardTimer) clearInterval(processGuardTimer);
       stopTrayHelper();
@@ -2013,6 +3284,7 @@ function onDaemonListening(port) {
     setWindowsAutoStart(shouldAutoStart).catch(() => {});
   }
 
+  clearPomoWidgetFile();
   startTrayHelper(port);
 
   watchdogTimer = setInterval(() => {
@@ -2051,6 +3323,7 @@ server.on('error', async (err) => {
 
 process.on('SIGINT', () => {
   flushShutdownTimestamps();
+  clearPomoWidgetFile();
   if (watchdogTimer) clearInterval(watchdogTimer);
   if (processGuardTimer) clearInterval(processGuardTimer);
   stopTrayHelper();
@@ -2058,6 +3331,7 @@ process.on('SIGINT', () => {
 });
 process.on('SIGTERM', () => {
   flushShutdownTimestamps();
+  clearPomoWidgetFile();
   if (watchdogTimer) clearInterval(watchdogTimer);
   if (processGuardTimer) clearInterval(processGuardTimer);
   stopTrayHelper();
@@ -2068,13 +3342,28 @@ async function main() {
   ensureDataDir();
   tryRecoverFromChromiumLevelDb();
 
-  const alreadyUp = await checkExistingDaemon(PREFERRED_PORT);
-  if (alreadyUp) {
-    console.log(`[LÊN NÚI DAEMON] Phát hiện daemon đã chạy nền ở cổng ${PREFERRED_PORT}.`);
-    if (!IS_BACKGROUND && !NO_WINDOW) {
-      await focusOrLaunchDesktopWindow(`http://127.0.0.1:${PREFERRED_PORT}`);
+  const existing = await getExistingDaemonInfo(PREFERRED_PORT);
+  if (existing.running) {
+    if (existing.serverVersion !== DAEMON_API_VERSION) {
+      console.log(
+        `[LÊN NÚI DAEMON] Phát hiện daemon cũ (${existing.serverVersion || 'legacy'}, PID ${existing.pid}) — tự động nâng cấp lên v${DAEMON_API_VERSION}...`
+      );
+      logDaemon(
+        `Auto-upgrading stale daemon (old=${existing.serverVersion || 'legacy'}, pid=${existing.pid}) -> v${DAEMON_API_VERSION}`
+      );
+      await sendPostToDaemon(PREFERRED_PORT, '/api/daemon/quit');
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        const stillUp = await checkExistingDaemon(PREFERRED_PORT);
+        if (!stillUp) break;
+      }
+    } else {
+      console.log(`[LÊN NÚI DAEMON] Phát hiện daemon v${DAEMON_API_VERSION} đã chạy nền ở cổng ${PREFERRED_PORT}.`);
+      if (!IS_BACKGROUND && !NO_WINDOW) {
+        await focusOrLaunchDesktopWindow(`http://127.0.0.1:${PREFERRED_PORT}`);
+      }
+      process.exit(0);
     }
-    process.exit(0);
   }
 
   server.listen(PREFERRED_PORT, '127.0.0.1', () => {

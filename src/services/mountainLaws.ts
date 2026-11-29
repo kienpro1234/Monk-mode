@@ -1,9 +1,13 @@
 import type {
   MonkDatabaseSchema,
   MountainLawConfig,
+  PomoIdleReminderConfig,
   ViolationRecord,
+  ViolationRootCause,
+  ViolationSubLogItem,
   DailyStrikeTodoEntity,
   RitualCheckItem,
+  RitualGroupEntity,
   WorkShiftMode,
   OfflineGapReport,
 } from '../types/models';
@@ -25,7 +29,12 @@ export function getTodayDateStr(nowMs: number = Date.now()): string {
    - Luật chỉ có hiệu lực sau khi người dùng đã đọc & ký cam kết (lawsAcceptedAt).
    ============================================================================= */
 
-export type MountainLawId = 'LAW_STRIKE' | 'LAW_RITUAL' | 'LAW_EMPTY_DAY' | 'LAW_JOURNAL';
+export type MountainLawId =
+  | 'LAW_STRIKE'
+  | 'LAW_RITUAL'
+  | 'LAW_RITUAL_NEGLECT'
+  | 'LAW_EMPTY_DAY'
+  | 'LAW_JOURNAL';
 
 export const DEFAULT_LAW_CONFIG: MountainLawConfig = {
   strikeLawEnabled: true,
@@ -33,12 +42,15 @@ export const DEFAULT_LAW_CONFIG: MountainLawConfig = {
   emptyDayLawEnabled: true,
   journalLawEnabled: false,
   ritualPassThresholdPct: 70,
+  ritualNeglectLawEnabled: true,
+  ritualMaxConsecutiveMisses: 3,
   workShiftMode: 'DAY',
   dayShiftStartTime: '08:00',
   nightShiftStartTime: '19:00',
   nightShiftStartHour: 19,
   maxDailyTaskModifications: 3,
   maxMonthlyRestDays: 2,
+  maxMonthlySurvivalDays: 4,
 };
 
 export interface MountainLawDefinition {
@@ -63,7 +75,8 @@ export const MOUNTAIN_LAWS: MountainLawDefinition[] = [
     shortTitle: 'Todo Công Phá',
     rule:
       'Mọi Todo Công Phá được tạo trong ngày phải được đánh dấu HOÀN THÀNH trước 23:59 cùng ngày.',
-    penalty: 'Mỗi ngọn núi còn Todo dang dở khi hết ngày = 1 lần vi phạm.',
+    penalty:
+      'Bất kỳ ngọn núi nào còn Todo dang dở đều được ghi vào log lỗi của ngày đó (mỗi ngày vi phạm gộp tính đúng 1 lần vi phạm).',
     notes: [
       'Todo đang BẬT Live PoW chỉ được tính là hoàn thành khi đã tải ảnh bằng chứng.',
       'Todo quá hạn vẫn có thể hoàn thành muộn để lưu vào lịch sử, nhưng vết vi phạm không bị xóa.',
@@ -81,8 +94,8 @@ export const MOUNTAIN_LAWS: MountainLawDefinition[] = [
     penalty: 'Tỷ lệ hoàn thành Nghi Thức cuối ngày dưới ngưỡng tối thiểu = 1 lần vi phạm.',
     notes: [
       'Cơ sở khoa học (UCL Habit Study & Quy tắc 70%): Duy trì ≥70% mỗi ngày giúp hình thành thói quen bền vững dài hạn và loại bỏ tâm lý "sai 1 bước là bỏ cả ngày".',
-      'Thói quen mới thêm chỉ bị xét kể từ ngày nó được tạo ra; bạn cũng có thể tùy chỉnh ngưỡng 70%–100% tùy giai đoạn.',
-      'Vẫn khuyến khích hoàn thành 100% nếu đủ sức, nhưng hệ thống chỉ bảo vệ kỷ luật ở ngưỡng khoa học để tránh kiệt sức.',
+      'Luật 2B (Chống né tránh từng checkbox): Mỗi khi chốt ngày, hệ thống ghi nhớ từng checkbox chưa làm. Nếu bỏ sót lặp lại 1 bước quá mốc (mặc định 3 lần liên tiếp), sẽ tính vi phạm dù tổng % vẫn ≥70% — và trước khi chạm mốc sẽ cảnh báo đỏ "1 lần nữa không làm, thì sẽ tính là vi phạm!".',
+      'Thói quen mới thêm chỉ bị xét kể từ ngày nó được tạo ra; bạn có thể tùy chỉnh ngưỡng % tổng (70%–100%) và mốc vi phạm từng bước.',
     ],
   },
   {
@@ -114,12 +127,398 @@ export const MOUNTAIN_LAWS: MountainLawDefinition[] = [
 ];
 
 export const VIOLATION_TYPE_LABELS: Record<ViolationRecord['type'], string> = {
+  DAILY_COMBINED: 'Vi phạm trong ngày (Nhiều lỗi gộp)',
   UNFINISHED_STRIKE: 'Luật 1 — Bỏ dở Công Phá',
   MISSED_RITUAL: 'Luật 2 — Bỏ sót Nghi Thức',
+  REPEATED_RITUAL_SKIP: 'Luật 2B — Bỏ sót lặp lại 1 Nghi Thức',
   EMPTY_DAY: 'Luật 3 — Ngày trống',
   MISSED_JOURNAL: 'Luật 4 — Thiếu Tự Vấn',
   POW_POMODORO_ABANDONED: 'Bỏ dở Pomodoro',
   MANUAL_SIMULATION: 'Tự khai báo',
+};
+
+export const VIOLATION_TYPE_SHORT_LABELS: Record<ViolationRecord['type'], string> = {
+  DAILY_COMBINED: 'Nhiều lỗi gộp',
+  UNFINISHED_STRIKE: 'Công Phá',
+  MISSED_RITUAL: 'Nghi Thức',
+  REPEATED_RITUAL_SKIP: 'Bỏ sót Nghi Thức lặp lại',
+  EMPTY_DAY: 'Ngày trống',
+  MISSED_JOURNAL: 'Tự Vấn',
+  POW_POMODORO_ABANDONED: 'Pomodoro',
+  MANUAL_SIMULATION: 'Tự khai báo',
+};
+
+function inferLawIdFromViolationType(
+  type: ViolationRecord['type']
+): ViolationSubLogItem['lawId'] {
+  switch (type) {
+    case 'UNFINISHED_STRIKE':
+      return 'LAW_STRIKE';
+    case 'MISSED_RITUAL':
+      return 'LAW_RITUAL';
+    case 'REPEATED_RITUAL_SKIP':
+      return 'LAW_RITUAL_NEGLECT';
+    case 'EMPTY_DAY':
+      return 'LAW_EMPTY_DAY';
+    case 'MISSED_JOURNAL':
+      return 'LAW_JOURNAL';
+    default:
+      return 'OTHER';
+  }
+}
+
+export function getViolationSubLogs(v: ViolationRecord): ViolationSubLogItem[] {
+  if (Array.isArray(v.subLogs) && v.subLogs.length > 0) {
+    return v.subLogs;
+  }
+  return [
+    {
+      id: `sub-${v.id}`,
+      lawId: inferLawIdFromViolationType(v.type),
+      type: v.type,
+      goalId: v.goalId,
+      goalTitle: v.goalTitle,
+      reason: v.reason,
+      details: Array.isArray(v.details) ? v.details : [],
+      timestamp: v.timestamp,
+    },
+  ];
+}
+
+function summarizeSubLogsReason(dateStr: string, subLogs: ViolationSubLogItem[]): string {
+  if (subLogs.length === 1) {
+    return subLogs[0].reason;
+  }
+  const uniqueShortNames: string[] = [];
+  for (const s of subLogs) {
+    const label = VIOLATION_TYPE_SHORT_LABELS[s.type] || 'Luật Núi';
+    if (!uniqueShortNames.includes(label)) {
+      uniqueShortNames.push(label);
+    }
+  }
+  return `Ngày ${dateStr} mắc ${subLogs.length} lỗi (${uniqueShortNames.join(', ')}) — Gộp tính 1 lần vi phạm.`;
+}
+
+/**
+ * Gộp toàn bộ các lỗi (findings) phát hiện trong cùng 1 ngày thành ĐÚNG 1 bản ghi ViolationRecord duy nhất,
+ * kèm danh sách subLogs chi tiết để người dùng bấm xem đầy đủ mọi lỗi đã mắc trong lần vi phạm đó.
+ */
+export function buildConsolidatedDayViolation(params: {
+  sessionId: string;
+  dateStr: string;
+  timestamp: number;
+  findings: LawFinding[];
+  previousStreak: number;
+  newTargetEndTime: number;
+  wasOfflineBeforeCutoff?: boolean;
+  lastActiveAt?: number;
+  dayEnd?: number;
+  effectiveNow?: number;
+}): ViolationRecord {
+  const {
+    sessionId,
+    dateStr,
+    timestamp,
+    findings,
+    previousStreak,
+    newTargetEndTime,
+    wasOfflineBeforeCutoff = false,
+    lastActiveAt = 0,
+    dayEnd = timestamp,
+    effectiveNow = timestamp,
+  } = params;
+
+  const offlineLine =
+    wasOfflineBeforeCutoff && lastActiveAt > 0
+      ? `🔌 Máy/app ngừng hoạt động lúc ${formatViDateTime(lastActiveAt)} (trước giờ chốt ${formatViDateTime(dayEnd)}), hệ thống tự chốt bù lúc ${formatViDateTime(effectiveNow)}.`
+      : null;
+
+  const subLogs: ViolationSubLogItem[] = findings.map((f, idx) => ({
+    id: `sub-${dateStr}-${f.lawId}-${f.goalId || idx}`,
+    lawId: f.lawId,
+    type: f.type,
+    goalId: f.goalId,
+    goalTitle: f.goalTitle,
+    reason: f.reason,
+    details: Array.isArray(f.details) ? [...f.details] : [],
+    timestamp,
+  }));
+
+  const affectedGoalIds: string[] = [];
+  const affectedGoalTitles: string[] = [];
+  const mergedDetails: string[] = [];
+  const seenDetails = new Set<string>();
+
+  for (const sub of subLogs) {
+    if (sub.goalId && !affectedGoalIds.includes(sub.goalId)) {
+      affectedGoalIds.push(sub.goalId);
+    }
+    if (sub.goalTitle && !affectedGoalTitles.includes(sub.goalTitle)) {
+      affectedGoalTitles.push(sub.goalTitle);
+    }
+    for (const det of sub.details || []) {
+      if (!seenDetails.has(det)) {
+        seenDetails.add(det);
+        mergedDetails.push(det);
+      }
+    }
+  }
+  if (offlineLine && !seenDetails.has(offlineLine)) {
+    mergedDetails.push(offlineLine);
+  }
+
+  const single = subLogs.length === 1;
+  return {
+    id: `vio-day-${dateStr}`,
+    sessionId,
+    goalId: single
+      ? subLogs[0].goalId
+      : affectedGoalIds.length === 1
+      ? affectedGoalIds[0]
+      : undefined,
+    goalTitle: single
+      ? subLogs[0].goalTitle
+      : affectedGoalTitles.length > 0
+      ? affectedGoalTitles.join(', ')
+      : undefined,
+    affectedGoalIds: affectedGoalIds.length > 0 ? affectedGoalIds : undefined,
+    timestamp,
+    date: dateStr,
+    type: single ? subLogs[0].type : 'DAILY_COMBINED',
+    reason: summarizeSubLogsReason(dateStr, subLogs),
+    previousStreak,
+    newTargetEndTime,
+    autoDetected: true,
+    details: mergedDetails,
+    subLogs,
+    errorCount: subLogs.length,
+  };
+}
+
+/**
+ * Chuẩn hóa & gộp lịch sử vi phạm theo đúng nguyên tắc 1 ngày vi phạm = 1 lần vi phạm duy nhất.
+ * - Tự động gom nhiều bản ghi cũ cùng 1 ngày thành 1 bản ghi tổng hợp với đầy đủ subLogs.
+ * - Bảo toàn nguyên vẹn previousStreak lớn nhất, nhãn rootCause / postMortemNote, và toàn bộ chi tiết lỗi.
+ */
+export function consolidateViolationsByDate(violations: ViolationRecord[]): ViolationRecord[] {
+  if (!Array.isArray(violations) || violations.length === 0) return [];
+
+  const buckets = new Map<string, ViolationRecord[]>();
+  for (const v of violations) {
+    if (!v || !v.date) continue;
+    const list = buckets.get(v.date) || [];
+    list.push(v);
+    buckets.set(v.date, list);
+  }
+
+  const result: ViolationRecord[] = [];
+  for (const [dateStr, group] of buckets) {
+    const mergedSubLogs: ViolationSubLogItem[] = [];
+    const seenSubKeys = new Set<string>();
+    const affectedGoalIds: string[] = [];
+    const affectedGoalTitles: string[] = [];
+    const mergedDetails: string[] = [];
+    const seenDetails = new Set<string>();
+
+    let maxPrevStreak = 0;
+    let latestTs = 0;
+    let pickedRootCause: ViolationRootCause | undefined;
+    let pickedPostMortem: string | undefined;
+    let sessionId = group[0].sessionId;
+    let newTargetEndTime = group[0].newTargetEndTime;
+    let autoDetected = false;
+
+    for (const rec of group) {
+      if ((rec.previousStreak || 0) > maxPrevStreak) {
+        maxPrevStreak = rec.previousStreak || 0;
+      }
+      if ((rec.timestamp || 0) > latestTs) {
+        latestTs = rec.timestamp || 0;
+        sessionId = rec.sessionId || sessionId;
+        newTargetEndTime = rec.newTargetEndTime || newTargetEndTime;
+      }
+      if (rec.autoDetected) autoDetected = true;
+      if (!pickedRootCause && rec.rootCause) pickedRootCause = rec.rootCause;
+      if (!pickedPostMortem && rec.postMortemNote) pickedPostMortem = rec.postMortemNote;
+
+      const subs = getViolationSubLogs(rec);
+      for (const s of subs) {
+        const key = `${s.type}|${s.goalId || ''}|${s.reason}`;
+        if (!seenSubKeys.has(key)) {
+          seenSubKeys.add(key);
+          mergedSubLogs.push({
+            id: s.id || `sub-${dateStr}-${mergedSubLogs.length + 1}`,
+            lawId: s.lawId || inferLawIdFromViolationType(s.type),
+            type: s.type,
+            goalId: s.goalId,
+            goalTitle: s.goalTitle,
+            reason: s.reason,
+            details: Array.isArray(s.details) ? [...s.details] : [],
+            timestamp: s.timestamp || rec.timestamp,
+          });
+        }
+      }
+
+      for (const gid of rec.affectedGoalIds || []) {
+        if (gid && !affectedGoalIds.includes(gid)) affectedGoalIds.push(gid);
+      }
+      if (rec.goalId && !affectedGoalIds.includes(rec.goalId)) {
+        affectedGoalIds.push(rec.goalId);
+      }
+      for (const d of rec.details || []) {
+        if (!seenDetails.has(d)) {
+          seenDetails.add(d);
+          mergedDetails.push(d);
+        }
+      }
+    }
+
+    for (const s of mergedSubLogs) {
+      if (s.goalId && !affectedGoalIds.includes(s.goalId)) {
+        affectedGoalIds.push(s.goalId);
+      }
+      if (s.goalTitle && !affectedGoalTitles.includes(s.goalTitle)) {
+        affectedGoalTitles.push(s.goalTitle);
+      }
+      for (const d of s.details || []) {
+        if (!seenDetails.has(d)) {
+          seenDetails.add(d);
+          mergedDetails.push(d);
+        }
+      }
+    }
+
+    const single = mergedSubLogs.length === 1;
+    result.push({
+      id: `vio-day-${dateStr}`,
+      sessionId,
+      goalId: single
+        ? mergedSubLogs[0].goalId
+        : affectedGoalIds.length === 1
+        ? affectedGoalIds[0]
+        : undefined,
+      goalTitle: single
+        ? mergedSubLogs[0].goalTitle
+        : affectedGoalTitles.length > 0
+        ? affectedGoalTitles.join(', ')
+        : undefined,
+      affectedGoalIds: affectedGoalIds.length > 0 ? affectedGoalIds : undefined,
+      timestamp: latestTs || Date.now(),
+      date: dateStr,
+      type: single ? mergedSubLogs[0].type : 'DAILY_COMBINED',
+      reason: summarizeSubLogsReason(dateStr, mergedSubLogs),
+      previousStreak: maxPrevStreak,
+      newTargetEndTime,
+      autoDetected,
+      details: mergedDetails,
+      subLogs: mergedSubLogs,
+      errorCount: mergedSubLogs.length,
+      rootCause: pickedRootCause,
+      postMortemNote: pickedPostMortem,
+    });
+  }
+
+  return result.sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (b.timestamp || 0) - (a.timestamp || 0);
+  });
+}
+
+/**
+ * Tính chuỗi ngày kỷ luật (Streak) dài nhất từng đạt trong lịch sử:
+ * Kết hợp giá trị longestStreak đã lưu, chuỗi currentStreak hiện tại,
+ * và toàn bộ mốc previousStreak từng ghi nhận trong lịch sử vi phạm.
+ */
+export function computeHistoricalLongestStreak(db: MonkDatabaseSchema): number {
+  let best = Math.max(0, Math.floor(db?.session?.longestStreak || 0), Math.floor(db?.session?.currentStreak || 0));
+  for (const v of db?.violations || []) {
+    const prev = Math.floor(v?.previousStreak || 0);
+    if (prev > best) best = prev;
+  }
+  return best;
+}
+
+export function normalizeDatabaseViolations(db: MonkDatabaseSchema): {
+  db: MonkDatabaseSchema;
+  changed: boolean;
+} {
+  const raw = Array.isArray(db.violations) ? db.violations : [];
+  const consolidated = consolidateViolationsByDate(raw);
+  const computedLongestStreak = Math.max(
+    computeHistoricalLongestStreak(db),
+    ...consolidated.map((v) => Math.floor(v.previousStreak || 0))
+  );
+  const needsStreakBackfill = (db.session?.longestStreak ?? -1) !== computedLongestStreak;
+  const needsUpdate =
+    needsStreakBackfill ||
+    consolidated.length !== raw.length ||
+    (db.session?.violationCount ?? 0) !== consolidated.length ||
+    raw.some(
+      (v, i) =>
+        !Array.isArray(v.subLogs) ||
+        v.subLogs.length === 0 ||
+        v.errorCount !== consolidated[i]?.errorCount ||
+        v.id !== consolidated[i]?.id
+    );
+
+  if (!needsUpdate) {
+    return { db, changed: false };
+  }
+
+  return {
+    db: {
+      ...db,
+      violations: consolidated,
+      session: {
+        ...db.session,
+        violationCount: consolidated.length,
+        longestStreak: computedLongestStreak,
+      },
+    },
+    changed: true,
+  };
+}
+
+export const VIOLATION_ROOT_CAUSE_META: Record<
+  ViolationRootCause,
+  { label: string; shortLabel: string; icon: string; advice: string }
+> = {
+  OVERTIME_EXHAUSTION: {
+    label: 'Tăng ca / Công việc kiệt sức',
+    shortLabel: 'Tăng ca kiệt sức',
+    icon: '💼',
+    advice: 'Lần tới gặp ngày tăng ca nặng, bật ngay "🛡️ Ngày Sinh Tồn (15p + 50% nghi thức)" trước giờ chốt để giữ chuỗi.',
+  },
+  SLEEP_DEPRIVATION: {
+    label: 'Thiếu ngủ / Lệch nhịp sinh học ca',
+    shortLabel: 'Thiếu ngủ',
+    icon: '😴',
+    advice: 'Kiểm tra tab Giờ Vàng Sinh Học: giữ tối thiểu ≥7h ngủ và giảm tải Todo vào ngày thiếu ngủ.',
+  },
+  PHONE_SOCIAL_SCROLL: {
+    label: 'Sa đà điện thoại / MXH / YouTube',
+    shortLabel: 'Sa đà điện thoại',
+    icon: '📱',
+    advice: 'Khi vào bàn học hãy bấm "▶ Chạy Chuỗi Nghi Thức" và mở ngay Todo đầu tiên với Pomodoro 15p để vượt qua ma sát.',
+  },
+  OVERAMBITIOUS_PLAN: {
+    label: 'Đặt quá nhiều Todo / Quá tham trong ngày',
+    shortLabel: 'Quá tham mục tiêu',
+    icon: '🎯',
+    advice: 'Giới hạn tối đa 1–2 Đỉnh Núi mỗi ngày và chọn đúng 1 MIT bắt buộc xong trước.',
+  },
+  UNEXPECTED_EMERGENCY: {
+    label: 'Việc gia đình / Sự cố bất khả kháng',
+    shortLabel: 'Sự cố đột xuất',
+    icon: '⚡',
+    advice: 'Ưu tiên dùng Thẻ Ngày Nghỉ Có Phép hoặc Thẻ Ngày Sinh Tồn sớm ngay khi sự cố phát sinh.',
+  },
+  OTHER: {
+    label: 'Nguyên nhân khác / Chưa phân loại',
+    shortLabel: 'Khác',
+    icon: '📝',
+    advice: 'Ghi thêm 1 dòng tự vấn ngắn để tháng sau dễ nhận diện quy luật lặp lại.',
+  },
 };
 
 export function getLawConfig(db: MonkDatabaseSchema): MountainLawConfig {
@@ -235,6 +634,36 @@ export function isRitualScheduledForDate(
   return item.daysOfWeek.includes(getDayOfWeek(dateStr));
 }
 
+export function isRitualSkippedForDate(
+  item: Pick<RitualCheckItem, 'skippedDates'>,
+  dateStr: string
+): boolean {
+  return Boolean(item.skippedDates?.[dateStr]);
+}
+
+/**
+ * Xác định một bước Nghi Thức có NẰM TRONG DANH SÁCH CẦN CHECK CỦA NGÀY dateStr hay không:
+ * 1. Nếu không nằm trong lịch lặp theo Thứ (daysOfWeek) -> false.
+ * 2. Nếu người dùng đã đánh dấu "Không phát sinh hôm nay (N/A)" (skippedDates[dateStr]) -> false.
+ * 3. Nếu là Nghi Thức Theo Tình Huống (isConditional = true, VD: "Rửa bát sau khi ăn") ->
+ *    chỉ tính vào danh sách cần check khi hôm đó có phát sinh (đã kích hoạt activatedDates[dateStr]
+ *    hoặc đã tích hoàn thành completedDates[dateStr]).
+ */
+export function isRitualApplicableForDate(
+  item: Pick<
+    RitualCheckItem,
+    'daysOfWeek' | 'skippedDates' | 'isConditional' | 'activatedDates' | 'completedDates'
+  >,
+  dateStr: string
+): boolean {
+  if (!isRitualScheduledForDate(item, dateStr)) return false;
+  if (isRitualSkippedForDate(item, dateStr)) return false;
+  if (item.isConditional) {
+    return Boolean(item.activatedDates?.[dateStr] || item.completedDates?.[dateStr]);
+  }
+  return true;
+}
+
 export function isRestDay(
   db: MonkDatabaseSchema,
   dateStr: string,
@@ -249,6 +678,32 @@ export function isRestDay(
     getEffectiveNightStartTime(config)
   );
   return !rec.registeredAt || rec.registeredAt <= dayEnd;
+}
+
+export function isSurvivalDay(
+  db: MonkDatabaseSchema,
+  dateStr: string,
+  config: MountainLawConfig = getLawConfig(db)
+): boolean {
+  if (isRestDay(db, dateStr, config)) return false;
+  const survivalDays = db.session?.survivalDays || [];
+  const rec = survivalDays.find((r) => r.date === dateStr);
+  if (!rec) return false;
+  const nightStart = getEffectiveNightStartTime(config);
+  const monthPrefix = dateStr.slice(0, 7);
+  const maxCap = Math.max(0, config.maxMonthlySurvivalDays ?? 4);
+  if (maxCap === 0) return false;
+
+  const validInMonth = survivalDays
+    .filter((r) => {
+      if (!r.date.startsWith(monthPrefix)) return false;
+      const dEnd = getShiftEndOfDayMs(r.date, config.workShiftMode, nightStart);
+      return !r.activatedAt || r.activatedAt <= dEnd;
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.activatedAt || 0) - (b.activatedAt || 0))
+    .slice(0, maxCap);
+
+  return validInMonth.some((r) => r.date === dateStr);
 }
 
 export interface LawFindingRitualGroupMissing {
@@ -269,6 +724,66 @@ export interface LawFindingRitualProgress {
   groupedMissing: LawFindingRitualGroupMissing[];
 }
 
+export interface LawFindingNeglectItem {
+  itemId: string;
+  groupId: string;
+  groupTitle: string;
+  title: string;
+  missedInCurrentCycle: number;
+  consecutiveMissedDays: number;
+  violationThreshold: number;
+  missesIfSkippedToday: number;
+}
+
+export type RitualNeglectLevel =
+  | 'WILL_VIOLATE_TODAY'
+  | 'RESCUED_TODAY'
+  | 'WARNING'
+  | 'CHRONIC_WEAK'
+  | 'HEALTHY'
+  | 'NONE';
+
+export interface RitualItemNeglectStatus {
+  itemId: string;
+  groupId: string;
+  groupTitle: string;
+  title: string;
+  violationThreshold: number;
+  missedInCurrentCycle: number;
+  consecutiveMissedDays: number;
+  missedInLast14d: number;
+  completedInLast14d: number;
+  scheduledInLast14d: number;
+  completionRate14d: number | null;
+  currentDoneStreak: number;
+  scheduledToday: boolean;
+  applicableToday: boolean;
+  isConditional: boolean;
+  activatedToday: boolean;
+  skippedToday: boolean;
+  skippedInLast14d: number;
+  completedToday: boolean;
+  level: RitualNeglectLevel;
+  remainingBeforeViolation: number | null;
+  warningBannerText: string | null;
+  recent7Days: Array<{
+    date: string;
+    state: 'DONE' | 'MISSED' | 'NA' | 'REST_OR_OFF' | 'PENDING_TODAY';
+  }>;
+  coachingHint: string | null;
+  pastNeglectViolations: number;
+}
+
+export interface RitualNeglectSummary {
+  enabled: boolean;
+  defaultThreshold: number;
+  byItemId: Record<string, RitualItemNeglectStatus>;
+  willViolateTodayItems: RitualItemNeglectStatus[];
+  warningItems: RitualItemNeglectStatus[];
+  chronicWeakItems: RitualItemNeglectStatus[];
+  rescuedTodayItems: RitualItemNeglectStatus[];
+}
+
 export interface LawFinding {
   lawId: MountainLawId;
   type: ViolationRecord['type'];
@@ -278,6 +793,7 @@ export interface LawFinding {
   details: string[];
   strikeIdsToMark: string[];
   ritualProgress?: LawFindingRitualProgress;
+  neglectAtRiskItems?: LawFindingNeglectItem[];
   emptyDayGoals?: Array<{ id: string; title: string; category?: string; progressPct: number }>;
   unfinishedStrikes?: Array<{
     id: string;
@@ -287,6 +803,419 @@ export interface LawFinding {
     completedPomo: number;
     requiredPomo: number;
   }>;
+}
+
+export function getEffectiveRitualMissLimit(
+  item: Pick<RitualCheckItem, 'maxConsecutiveMissesOverride' | 'isCritical'>,
+  config: MountainLawConfig
+): number {
+  if (typeof item.maxConsecutiveMissesOverride === 'number' && Number.isFinite(item.maxConsecutiveMissesOverride)) {
+    const ov = Math.round(item.maxConsecutiveMissesOverride);
+    if (ov <= 0) return 0; // Miễn phạt riêng cho checkbox này
+    return Math.max(2, Math.min(14, ov));
+  }
+  if (item.isCritical) return 2;
+  const globalLimit = Math.round(config.ritualMaxConsecutiveMisses ?? 3);
+  return Math.max(2, Math.min(14, globalLimit));
+}
+
+export function countRitualMissesBeforeDate(
+  item: Pick<
+    RitualCheckItem,
+    'completedDates' | 'missedDates' | 'skippedDates' | 'lastNeglectViolationDate'
+  >,
+  dateStr: string
+): { consecutiveMissedDays: number; missedInCurrentCycle: number } {
+  const completed = item.completedDates || {};
+  const missed = item.missedDates || {};
+  const skipped = item.skippedDates || {};
+  const allDatesSet = new Set<string>();
+  for (const d of Object.keys(completed)) {
+    if (d < dateStr) allDatesSet.add(d);
+  }
+  for (const d of Object.keys(missed)) {
+    if (d < dateStr && !skipped[d]) allDatesSet.add(d);
+  }
+  if (allDatesSet.size === 0) {
+    return { consecutiveMissedDays: 0, missedInCurrentCycle: 0 };
+  }
+
+  const sortedDesc = Array.from(allDatesSet).sort((a, b) => b.localeCompare(a));
+  let consecutiveMissedDays = 0;
+  let missedInCurrentCycle = 0;
+  const lastVio = item.lastNeglectViolationDate || '';
+
+  for (const d of sortedDesc) {
+    // Nếu ngày d có completedDates -> hoàn thành sẽ cắt đứt chuỗi bỏ sót ngay lập tức
+    if (completed[d]) break;
+    if (skipped[d]) continue;
+    if (missed[d]) {
+      consecutiveMissedDays += 1;
+      if (!lastVio || d > lastVio) {
+        missedInCurrentCycle += 1;
+      }
+    }
+  }
+
+  return { consecutiveMissedDays, missedInCurrentCycle };
+}
+
+export function computeRitualItemNeglectStatus(
+  db: MonkDatabaseSchema,
+  group: Pick<RitualGroupEntity, 'id' | 'title'>,
+  item: RitualCheckItem,
+  todayStr: string,
+  config: MountainLawConfig = getLawConfig(db)
+): RitualItemNeglectStatus {
+  const neglectEnabled =
+    Boolean(config.ritualLawEnabled) && config.ritualNeglectLawEnabled !== false;
+  const violationThreshold = getEffectiveRitualMissLimit(item, config);
+  const scheduledToday = isRitualScheduledForDate(item, todayStr);
+  const isConditional = Boolean(item.isConditional);
+  const skippedToday = isRitualSkippedForDate(item, todayStr);
+  const activatedToday = Boolean(item.activatedDates?.[todayStr]);
+  const completedToday = Boolean(item.completedDates?.[todayStr]);
+  const applicableToday = isRitualApplicableForDate(item, todayStr);
+  const { consecutiveMissedDays: priorConsecutiveMissed, missedInCurrentCycle: priorCycleMisses } =
+    countRitualMissesBeforeDate(item, todayStr);
+  const todayClosedAsMissed =
+    applicableToday && !completedToday && Boolean(item.missedDates?.[todayStr]);
+  const violatedToday =
+    applicableToday && !completedToday && item.lastNeglectViolationDate === todayStr;
+  const consecutiveMissedDays = priorConsecutiveMissed + (todayClosedAsMissed ? 1 : 0);
+  const missedInCurrentCycle = violatedToday
+    ? 0
+    : priorCycleMisses +
+      (todayClosedAsMissed && (!item.lastNeglectViolationDate || todayStr > item.lastNeglectViolationDate)
+        ? 1
+        : 0);
+
+  const nightStart = getEffectiveNightStartTime(config);
+  const sessionStartStr = db.session?.startTime
+    ? getShiftDateStr(db.session.startTime, config.workShiftMode, nightStart)
+    : shiftDateStr(todayStr, -14);
+  const itemCreatedStr = item.createdAt
+    ? getShiftDateStr(item.createdAt, config.workShiftMode, nightStart)
+    : sessionStartStr;
+  const lastEvalStr = db.session?.lastEvaluatedDate || '';
+
+  // Phân tích 14 ngày gần nhất (từ today - 13 đến today) + 7 ngày gần nhất cho mini dot strip
+  let missedInLast14d = 0;
+  let completedInLast14d = 0;
+  let scheduledInLast14d = 0;
+  let skippedInLast14d = 0;
+  let weekdayMisses = 0;
+  let weekendMisses = 0;
+  const recent7Days: RitualItemNeglectStatus['recent7Days'] = [];
+
+  for (let offset = 13; offset >= 0; offset--) {
+    const d = shiftDateStr(todayStr, -offset);
+    const inRecent7 = offset <= 6;
+    const isToday = d === todayStr;
+    const isDone = Boolean(item.completedDates?.[d]);
+    const isSkippedNA = !isDone && isRitualSkippedForDate(item, d);
+    const isApplicable = isRitualApplicableForDate(item, d);
+    const isExplicitMissed = !isDone && isApplicable && Boolean(item.missedDates?.[d]);
+    const isRest = isRestDay(db, d, config);
+    const existed = d >= itemCreatedStr && d >= sessionStartStr;
+    const isPastEvaluated =
+      !isToday && existed && isApplicable && !isRest && Boolean(lastEvalStr && d <= lastEvalStr);
+
+    if (isDone) {
+      completedInLast14d += 1;
+      scheduledInLast14d += 1;
+      if (inRecent7) recent7Days.push({ date: d, state: 'DONE' });
+    } else if (isSkippedNA) {
+      skippedInLast14d += 1;
+      if (inRecent7) recent7Days.push({ date: d, state: 'NA' });
+    } else if (isExplicitMissed || isPastEvaluated) {
+      missedInLast14d += 1;
+      scheduledInLast14d += 1;
+      const dow = getDayOfWeek(d);
+      if (dow === 0 || dow === 6) weekendMisses += 1;
+      else weekdayMisses += 1;
+      if (inRecent7) recent7Days.push({ date: d, state: 'MISSED' });
+    } else if (isToday && isApplicable && !isRest) {
+      if (inRecent7) recent7Days.push({ date: d, state: 'PENDING_TODAY' });
+    } else {
+      if (inRecent7) recent7Days.push({ date: d, state: 'REST_OR_OFF' });
+    }
+  }
+
+  // Tính chuỗi ngày làm liên tiếp hiện tại (giữ nguyên chuỗi qua ngày nghỉ / N/A / không phát sinh)
+  let currentDoneStreak = 0;
+  for (let offset = completedToday ? 0 : 1; offset <= 30; offset++) {
+    const d = shiftDateStr(todayStr, -offset);
+    if (!isRitualApplicableForDate(item, d) || isRestDay(db, d, config)) continue;
+    if (item.completedDates?.[d]) {
+      currentDoneStreak += 1;
+    } else {
+      break;
+    }
+  }
+
+  const completionRate14d =
+    scheduledInLast14d > 0 ? Math.round((completedInLast14d / scheduledInLast14d) * 100) : null;
+
+  const isChronicWeak =
+    (scheduledInLast14d >= 4 && completionRate14d !== null && completionRate14d < 55) ||
+    missedInLast14d >= 4;
+
+  let level: RitualNeglectLevel = 'NONE';
+  let remainingBeforeViolation: number | null =
+    neglectEnabled && violationThreshold > 0
+      ? Math.max(1, violationThreshold - missedInCurrentCycle)
+      : null;
+  let warningBannerText: string | null = null;
+
+  if (violatedToday) {
+    level = 'WILL_VIOLATE_TODAY';
+    remainingBeforeViolation = violationThreshold > 0 ? violationThreshold : null;
+    warningBannerText = `❌ Vừa bị tính vi phạm hôm nay do bỏ sót liên tiếp ${consecutiveMissedDays}/${violationThreshold} lần! Hãy làm lại để cắt chuỗi bỏ sót.`;
+  } else if (
+    neglectEnabled &&
+    violationThreshold > 0 &&
+    applicableToday &&
+    !completedToday &&
+    !todayClosedAsMissed &&
+    missedInCurrentCycle + 1 >= violationThreshold
+  ) {
+    level = 'WILL_VIOLATE_TODAY';
+    remainingBeforeViolation = 1;
+    warningBannerText = `🚨 1 lần nữa không làm, thì sẽ tính là vi phạm! (Đã bỏ ${missedInCurrentCycle}/${violationThreshold} lần liên tiếp)`;
+  } else if (
+    neglectEnabled &&
+    violationThreshold > 0 &&
+    applicableToday &&
+    !completedToday &&
+    todayClosedAsMissed &&
+    missedInCurrentCycle + 1 >= violationThreshold
+  ) {
+    level = 'WILL_VIOLATE_TODAY';
+    remainingBeforeViolation = 1;
+    warningBannerText = `🚨 1 lần nữa không làm, thì sẽ tính là vi phạm! (Đã bỏ ${missedInCurrentCycle}/${violationThreshold} lần sau khi chốt sổ)`;
+  } else if (
+    neglectEnabled &&
+    violationThreshold > 0 &&
+    completedToday &&
+    priorCycleMisses + 1 >= violationThreshold
+  ) {
+    level = 'RESCUED_TODAY';
+    remainingBeforeViolation = violationThreshold;
+    warningBannerText = `🛡️ Đã giải cứu chuỗi hôm nay! (Xóa cảnh báo bỏ ${priorCycleMisses}/${violationThreshold} lần)`;
+  } else if (
+    applicableToday &&
+    !completedToday &&
+    (missedInCurrentCycle >= 1 || consecutiveMissedDays >= 2)
+  ) {
+    level = 'WARNING';
+    if (neglectEnabled && violationThreshold > 0 && remainingBeforeViolation !== null) {
+      if (remainingBeforeViolation === 1) {
+        warningBannerText = `🚨 1 lần nữa không làm, thì sẽ tính là vi phạm! (Đã bỏ ${missedInCurrentCycle}/${violationThreshold} lần liên tiếp)`;
+      } else if (consecutiveMissedDays > missedInCurrentCycle) {
+        warningBannerText = `⚠️ Thường xuyên bỏ sót (${consecutiveMissedDays} lần liên tiếp • chu kỳ mới ${missedInCurrentCycle}/${violationThreshold}, còn ${remainingBeforeViolation} lần)`;
+      } else {
+        warningBannerText = `⚠️ Thường xuyên không được thực hiện (${missedInCurrentCycle}/${violationThreshold} lần liên tiếp — còn ${remainingBeforeViolation} lần trước khi tính vi phạm)`;
+      }
+    } else {
+      warningBannerText = `⚠️ Bước này vừa bị bỏ sót ${consecutiveMissedDays} lần chốt ngày gần nhất`;
+    }
+  } else if (applicableToday && isChronicWeak && !completedToday) {
+    level = 'CHRONIC_WEAK';
+    warningBannerText = `📉 Thường xuyên không được thực hiện — Chỉ đạt ${completedInLast14d}/${scheduledInLast14d} ngày gần đây (${completionRate14d ?? 0}%)`;
+  } else if (currentDoneStreak >= 3) {
+    level = 'HEALTHY';
+  }
+
+  let coachingHint: string | null = null;
+  if (
+    level === 'WILL_VIOLATE_TODAY' ||
+    level === 'CHRONIC_WEAK' ||
+    (item.neglectViolationCount || 0) >= 1
+  ) {
+    if (
+      (!item.daysOfWeek || item.daysOfWeek.length === 0) &&
+      weekendMisses >= 2 &&
+      weekdayMisses <= 1
+    ) {
+      coachingHint =
+        'Hay bị bỏ vào cuối tuần — thử chuyển bước này sang lịch T2–T6 để phù hợp nhịp sống.';
+    } else if (
+      (!item.daysOfWeek || item.daysOfWeek.length === 0) &&
+      weekdayMisses >= 3 &&
+      weekendMisses === 0
+    ) {
+      coachingHint =
+        'Hay bị bỏ vào ngày đi làm — cân nhắc thu nhỏ bước này còn 2–5 phút hoặc chuyển lịch T7–CN.';
+    } else if (completionRate14d !== null && completionRate14d < 45) {
+      coachingHint =
+        'Tỉ lệ thực hiện thấp (<45%) — nếu bước này chỉ phát sinh tùy ngày (VD: rửa bát sau khi ăn), hãy bật chế độ "⚡ Chỉ tính khi phát sinh" hoặc thu nhỏ mục tiêu!';
+    } else {
+      coachingHint =
+        'Hãy ưu tiên làm ngay đầu buổi hoặc bấm "Chạy Chuỗi Cứu Nguy" để dứt điểm trước khi hết ngày.';
+    }
+  }
+
+  return {
+    itemId: item.id,
+    groupId: group.id,
+    groupTitle: group.title,
+    title: item.title,
+    violationThreshold,
+    missedInCurrentCycle,
+    consecutiveMissedDays,
+    missedInLast14d,
+    completedInLast14d,
+    scheduledInLast14d,
+    completionRate14d,
+    currentDoneStreak,
+    scheduledToday,
+    applicableToday,
+    isConditional,
+    activatedToday,
+    skippedToday,
+    skippedInLast14d,
+    completedToday,
+    level,
+    remainingBeforeViolation,
+    warningBannerText,
+    recent7Days,
+    coachingHint,
+    pastNeglectViolations: item.neglectViolationCount || 0,
+  };
+}
+
+export function computeAllRitualNeglectStats(
+  db: MonkDatabaseSchema,
+  todayStr: string,
+  config: MountainLawConfig = getLawConfig(db)
+): RitualNeglectSummary {
+  const enabled = Boolean(config.ritualLawEnabled) && config.ritualNeglectLawEnabled !== false;
+  const defaultThreshold = Math.max(2, Math.min(14, Math.round(config.ritualMaxConsecutiveMisses ?? 3)));
+  const byItemId: Record<string, RitualItemNeglectStatus> = {};
+  const willViolateTodayItems: RitualItemNeglectStatus[] = [];
+  const warningItems: RitualItemNeglectStatus[] = [];
+  const chronicWeakItems: RitualItemNeglectStatus[] = [];
+  const rescuedTodayItems: RitualItemNeglectStatus[] = [];
+
+  for (const group of db.ritualGroups || []) {
+    for (const item of group.items || []) {
+      const st = computeRitualItemNeglectStatus(db, group, item, todayStr, config);
+      byItemId[item.id] = st;
+      if (st.level === 'WILL_VIOLATE_TODAY') willViolateTodayItems.push(st);
+      else if (st.level === 'WARNING') warningItems.push(st);
+      else if (st.level === 'CHRONIC_WEAK') chronicWeakItems.push(st);
+      else if (st.level === 'RESCUED_TODAY') rescuedTodayItems.push(st);
+    }
+  }
+
+  willViolateTodayItems.sort(
+    (a, b) => b.consecutiveMissedDays - a.consecutiveMissedDays || b.missedInLast14d - a.missedInLast14d
+  );
+  warningItems.sort(
+    (a, b) =>
+      (a.remainingBeforeViolation ?? 99) - (b.remainingBeforeViolation ?? 99) ||
+      b.consecutiveMissedDays - a.consecutiveMissedDays
+  );
+  chronicWeakItems.sort(
+    (a, b) => (a.completionRate14d ?? 100) - (b.completionRate14d ?? 100) || b.missedInLast14d - a.missedInLast14d
+  );
+
+  return {
+    enabled,
+    defaultThreshold,
+    byItemId,
+    willViolateTodayItems,
+    warningItems,
+    chronicWeakItems,
+    rescuedTodayItems,
+  };
+}
+
+/**
+ * Khi chốt sổ một ngày (tự động qua ngày hoặc bấm Chốt Sổ Ngay):
+ * Lưu lại toàn bộ các checkbox Nghi Thức được lên lịch trong ngày nhưng CHƯA hoàn thành vào item.missedDates[dateStr],
+ * đồng bộ consecutiveMisses và cập nhật bộ đếm vi phạm riêng nếu bước đó vừa chạm mốc vi phạm Luật 2B.
+ */
+export function recordRitualDayCloseOutcomes(
+  db: MonkDatabaseSchema,
+  dateStr: string,
+  config: MountainLawConfig,
+  evalTs: number,
+  violatedNeglectItemIds: Set<string> = new Set()
+): MonkDatabaseSchema {
+  if (isRestDay(db, dateStr, config) || isSurvivalDay(db, dateStr, config)) {
+    return db;
+  }
+  const dayEnd = getShiftEndOfDayMs(
+    dateStr,
+    config.workShiftMode,
+    getEffectiveNightStartTime(config)
+  );
+  let anyChanged = false;
+
+  const nextGroups = (db.ritualGroups || []).map((group) => {
+    let groupChanged = false;
+    const nextItems = (group.items || []).map((item) => {
+      if (item.createdAt && item.createdAt > dayEnd) return item;
+      if (!isRitualApplicableForDate(item, dateStr)) return item;
+
+      const wasCompleted = Boolean(item.completedDates?.[dateStr]);
+      const prevMissed = item.missedDates || {};
+
+      if (wasCompleted) {
+        const hadMissedForDate = Boolean(prevMissed[dateStr]);
+        if (hadMissedForDate || (item.consecutiveMisses || 0) !== 0) {
+          groupChanged = true;
+          const cleanedMissed = { ...prevMissed };
+          delete cleanedMissed[dateStr];
+          return {
+            ...item,
+            missedDates: cleanedMissed,
+            consecutiveMisses: 0,
+          };
+        }
+        return item;
+      }
+
+      // Checkbox được lên lịch hôm đó nhưng KHÔNG hoàn thành -> ghi vào missedDates
+      const { consecutiveMissedDays: priorConsecutive } = countRitualMissesBeforeDate(
+        item,
+        dateStr
+      );
+      const nextConsecutive = priorConsecutive + 1;
+      const isNewNeglectViolation =
+        violatedNeglectItemIds.has(item.id) && item.lastNeglectViolationDate !== dateStr;
+
+      if (
+        !prevMissed[dateStr] ||
+        item.consecutiveMisses !== nextConsecutive ||
+        isNewNeglectViolation
+      ) {
+        groupChanged = true;
+        return {
+          ...item,
+          missedDates: { ...prevMissed, [dateStr]: prevMissed[dateStr] || evalTs },
+          consecutiveMisses: nextConsecutive,
+          neglectViolationCount: isNewNeglectViolation
+            ? (item.neglectViolationCount || 0) + 1
+            : item.neglectViolationCount,
+          lastNeglectViolationDate: isNewNeglectViolation
+            ? dateStr
+            : item.lastNeglectViolationDate,
+        };
+      }
+
+      return item;
+    });
+
+    if (!groupChanged) return group;
+    anyChanged = true;
+    return { ...group, items: nextItems };
+  });
+
+  if (!anyChanged) return db;
+  return { ...db, ritualGroups: nextGroups };
 }
 
 export function getRitualDayEvaluation(
@@ -299,7 +1228,9 @@ export function getRitualDayEvaluation(
     config.workShiftMode,
     getEffectiveNightStartTime(config)
   );
-  const thresholdPct = Math.max(50, Math.min(100, config.ritualPassThresholdPct ?? 70));
+  const rawThreshold = Math.max(50, Math.min(100, config.ritualPassThresholdPct ?? 70));
+  const survivalActive = isSurvivalDay(db, dateStr, config);
+  const thresholdPct = survivalActive ? Math.min(rawThreshold, 50) : rawThreshold;
 
   let totalCount = 0;
   let completedCount = 0;
@@ -312,7 +1243,7 @@ export function getRitualDayEvaluation(
 
     for (const item of group.items) {
       if (item.createdAt && item.createdAt > dayEnd) continue;
-      if (!isRitualScheduledForDate(item, dateStr)) continue;
+      if (!isRitualApplicableForDate(item, dateStr)) continue;
       totalCount++;
       totalInGroup++;
       if (item.completedDates?.[dateStr]) {
@@ -369,11 +1300,71 @@ export function findDayViolations(
     getEffectiveNightStartTime(config)
   );
   const goalsById = new Map(db.peakGoals.map((g) => [g.id, g]));
+  const survivalActive = isSurvivalDay(db, dateStr, config);
 
   // Todo của ngày này thuộc những ngọn núi còn tồn tại
   const dayStrikes = db.dailyStrikes.filter(
     (s) => s.date === dateStr && goalsById.has(s.goalId)
   );
+
+  if (survivalActive) {
+    // Chế độ Ngày Sinh Tồn (MVD): chỉ cần >= 15p tập trung thực tế (hoặc 1 Todo xong bất kỳ) + >= 50% nghi thức
+    if (config.strikeLawEnabled || config.emptyDayLawEnabled) {
+      const activeGoals = db.peakGoals.filter(
+        (g) => !g.isCompleted && (g.createdAt || 0) <= dayEnd
+      );
+      if (activeGoals.length > 0 || dayStrikes.length > 0) {
+        const focusLogMins = (db.focusSessionLogs || [])
+          .filter(
+            (l) =>
+              l.date === dateStr &&
+              l.activityType !== 'WORK_SHIFT' &&
+              l.activityType !== 'LEISURE'
+          )
+          .reduce((s, l) => s + Math.max(0, l.durationMins || 0), 0);
+        const strikePomoMins = dayStrikes.reduce(
+          (s, x) => s + (x.completedPomodoroMins || 0),
+          0
+        );
+        const totalSurvivalFocusMins = Math.max(focusLogMins, strikePomoMins);
+        const hasCompletedStrike = dayStrikes.some((s) => s.status === 'COMPLETED');
+        if (totalSurvivalFocusMins < 15 && !hasCompletedStrike) {
+          findings.push({
+            lawId: 'LAW_STRIKE',
+            type: 'UNFINISHED_STRIKE',
+            reason: `Ngày Sinh Tồn ${dateStr}: Cần tối thiểu 15 phút tập trung Pomodoro (hoặc hoàn thành 1 Todo) để bảo toàn chuỗi (hiện đạt ${totalSurvivalFocusMins}p).`,
+            details: [
+              `🛡️ Chế độ Sinh Tồn giảm tải: chỉ cần ≥ 15p tập trung & ≥ 50% Nghi Thức.`,
+            ],
+            strikeIdsToMark: [],
+          });
+        }
+      }
+    }
+
+    if (config.ritualLawEnabled) {
+      const ritualEval = getRitualDayEvaluation(db, dateStr, config);
+      if (ritualEval.totalCount > 0 && ritualEval.completedCount < ritualEval.requiredCount) {
+        const missingDetails: string[] = [];
+        for (const grp of ritualEval.groupedMissing) {
+          const cleanGroupName = grp.groupTitle.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+          for (const it of grp.missingItems) {
+            missingDetails.push(`${cleanGroupName}: ${it.title}`);
+          }
+        }
+        findings.push({
+          lawId: 'LAW_RITUAL',
+          type: 'MISSED_RITUAL',
+          reason: `Ngày Sinh Tồn ${dateStr}: Mới đạt ${ritualEval.completedCount}/${ritualEval.totalCount} Nghi Thức (${ritualEval.completedPct}%) — Ngưỡng Sinh Tồn yêu cầu tối thiểu ${ritualEval.requiredCount}/${ritualEval.totalCount} bước (≥50%, cần thêm ${ritualEval.needMoreCount}).`,
+          details: missingDetails,
+          strikeIdsToMark: [],
+          ritualProgress: ritualEval,
+        });
+      }
+    }
+
+    return findings;
+  }
 
   // ---------- LUẬT 1: CÔNG PHÁ ----------
   if (config.strikeLawEnabled) {
@@ -428,6 +1419,60 @@ export function findDayViolations(
         strikeIdsToMark: [],
         ritualProgress: ritualEval,
       });
+    }
+
+    // ---------- LUẬT 2B: CHỐNG BỎ SÓT LẶP LẠI TỪNG CHECKBOX NGHI THỨC ----------
+    if (config.ritualNeglectLawEnabled !== false) {
+      const neglectViolators: LawFindingNeglectItem[] = [];
+      for (const group of db.ritualGroups || []) {
+        for (const item of group.items || []) {
+          if (item.createdAt && item.createdAt > dayEnd) continue;
+          if (!isRitualApplicableForDate(item, dateStr)) continue;
+          if (item.completedDates?.[dateStr]) continue;
+          if (item.lastNeglectViolationDate === dateStr) continue;
+
+          const limit = getEffectiveRitualMissLimit(item, config);
+          if (limit <= 0) continue;
+
+          const { consecutiveMissedDays, missedInCurrentCycle } = countRitualMissesBeforeDate(
+            item,
+            dateStr
+          );
+          if (missedInCurrentCycle + 1 >= limit) {
+            neglectViolators.push({
+              itemId: item.id,
+              groupId: group.id,
+              groupTitle: group.title,
+              title: item.title,
+              missedInCurrentCycle,
+              consecutiveMissedDays,
+              violationThreshold: limit,
+              missesIfSkippedToday: missedInCurrentCycle + 1,
+            });
+          }
+        }
+      }
+
+      if (neglectViolators.length > 0) {
+        const details = neglectViolators.map((n) => {
+          const cleanGrp = n.groupTitle.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+          return `🔁 ${cleanGrp}: ${n.title} (bỏ liên tiếp ${n.missesIfSkippedToday}/${n.violationThreshold} lần)`;
+        });
+        const firstNames = neglectViolators
+          .slice(0, 2)
+          .map((n) => `"${n.title}"`)
+          .join(', ');
+        const extraSuffix =
+          neglectViolators.length > 2 ? ` và ${neglectViolators.length - 2} bước khác` : '';
+        findings.push({
+          lawId: 'LAW_RITUAL_NEGLECT',
+          type: 'REPEATED_RITUAL_SKIP',
+          reason: `Bỏ sót lặp lại chạm mốc vi phạm ở ${neglectViolators.length} bước Nghi Thức trong ngày ${dateStr}: ${firstNames}${extraSuffix}.`,
+          details,
+          strikeIdsToMark: [],
+          neglectAtRiskItems: neglectViolators,
+        });
+      }
     }
   }
 
@@ -497,10 +1542,12 @@ const MAX_CATCH_UP_DAYS = 60;
  * Hàm thuần (pure) — trả về DB mới, không có side effect.
  */
 export function evaluatePendingDays(
-  source: MonkDatabaseSchema,
+  rawSource: MonkDatabaseSchema,
   todayStr: string,
   nowMs: number = Date.now()
 ): LawEvaluationResult {
+  const norm = normalizeDatabaseViolations(rawSource);
+  const source = norm.db;
   const config = getLawConfig(source);
   const nightStartTime = getEffectiveNightStartTime(config);
   const lastActiveAt = source.session.lastActiveAt || source.session.startTime || 0;
@@ -517,7 +1564,7 @@ export function evaluatePendingDays(
 
   const unchanged: LawEvaluationResult = {
     db: source,
-    changed: false,
+    changed: norm.changed,
     newViolations: [],
     evaluatedDays: [],
     cleanDays: [],
@@ -552,7 +1599,7 @@ export function evaluatePendingDays(
 
   let working: MonkDatabaseSchema = source;
   let streak = source.session.currentStreak;
-  let violationCount = source.session.violationCount;
+  let bestStreak = Math.max(computeHistoricalLongestStreak(source), streak);
   const newViolations: ViolationRecord[] = [];
   const evaluatedDays: string[] = [];
   const cleanDays: string[] = [];
@@ -571,6 +1618,13 @@ export function evaluatePendingDays(
     const wasOfflineBeforeCutoff = lastActiveAt > 0 && lastActiveAt < dayEnd;
 
     const findings = findDayViolations(working, d, config);
+    const violatedNeglectItemIds = new Set(
+      findings.flatMap((f) => (f.neglectAtRiskItems || []).map((x) => x.itemId))
+    );
+
+    // Luôn ghi nhận lịch sử checkbox Nghi Thức chưa hoàn thành khi chốt ngày d
+    // (kể cả khi tổng % nghi thức hôm đó đạt ≥70%, để cảnh báo các bước hay bị né tránh!)
+    working = recordRitualDayCloseOutcomes(working, d, config, dayEnd, violatedNeglectItemIds);
 
     if (findings.length > 0) {
       if (wasOfflineBeforeCutoff) {
@@ -587,41 +1641,37 @@ export function evaluatePendingDays(
         };
       }
 
-      for (const f of findings) {
-        const extraDetails = wasOfflineBeforeCutoff
-          ? [
-              ...f.details,
-              `🔌 Máy/app ngừng hoạt động lúc ${formatViDateTime(lastActiveAt)} (trước giờ chốt ${formatViDateTime(dayEnd)}), hệ thống tự chốt bù lúc ${formatViDateTime(effectiveNow)}.`,
-            ]
-          : f.details;
-        newViolations.push({
-          id: `vio-auto-${d}-${f.lawId}-${f.goalId || 'all'}`,
-          sessionId: source.session.id,
-          goalId: f.goalId,
-          goalTitle: f.goalTitle,
-          timestamp: dayEnd,
-          date: d,
-          type: f.type,
-          reason: f.reason,
-          previousStreak: streak,
-          newTargetEndTime: source.session.currentTargetEndTime,
-          autoDetected: true,
-          details: extraDetails,
-        });
-        streak = 0;
-        violationCount += 1;
-      }
+      // Quy tắc 1 ngày vi phạm = 1 lần vi phạm duy nhất (gộp mọi lỗi trong ngày vào subLogs chi tiết)
+      const consolidatedDayVio = buildConsolidatedDayViolation({
+        sessionId: source.session.id,
+        dateStr: d,
+        timestamp: dayEnd,
+        findings,
+        previousStreak: streak,
+        newTargetEndTime: source.session.currentTargetEndTime,
+        wasOfflineBeforeCutoff,
+        lastActiveAt,
+        dayEnd,
+        effectiveNow,
+      });
+      newViolations.push(consolidatedDayVio);
+      if (streak > bestStreak) bestStreak = streak;
+      streak = 0;
     } else if (!isRestDay(working, d, config)) {
       // Ngày sạch: chỉ cộng Streak nếu ngày đó thực sự có nghĩa vụ phải làm
       // (Ngày Nghỉ Có Phép giữ nguyên Streak nhưng không cộng thêm ngày)
       const hadStrikes = working.dailyStrikes.some((s) => s.date === d);
       const hadRituals = (working.ritualGroups || []).some((g) =>
         g.items.some(
-          (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualScheduledForDate(it, d)
+          (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualApplicableForDate(it, d)
         )
       );
-      if (hadStrikes || hadRituals) {
+      const hadSurvivalFocus =
+        isSurvivalDay(working, d, config) &&
+        (working.focusSessionLogs || []).some((l) => l.date === d && (l.durationMins || 0) >= 15);
+      if (hadStrikes || hadRituals || hadSurvivalFocus) {
         streak += 1;
+        if (streak > bestStreak) bestStreak = streak;
         cleanDays.push(d);
       }
     }
@@ -632,8 +1682,9 @@ export function evaluatePendingDays(
     return unchanged;
   }
 
-  // Vi phạm mới nhất đứng đầu danh sách
+  // Vi phạm mới nhất đứng đầu danh sách & gộp sạch theo ngày (tối đa 1 bản ghi/ngày)
   const sortedNew = [...newViolations].sort((a, b) => b.timestamp - a.timestamp);
+  const mergedViolations = consolidateViolationsByDate([...sortedNew, ...working.violations]);
   const lastEvaluated = evaluatedDays[evaluatedDays.length - 1];
   const missedDeadlineWhileOffline = offlineMissedDates.length > 0;
 
@@ -651,7 +1702,9 @@ export function evaluatePendingDays(
       );
     }
     if (sortedNew.length > 0) {
-      summaryParts.push(`Hệ thống đã tự động truy thu ${sortedNew.length} vi phạm và xử lý Streak.`);
+      summaryParts.push(
+        `Hệ thống đã tự động truy thu ${sortedNew.length} ngày vi phạm và xử lý Streak.`
+      );
     }
     if (clockRollbackDetected) {
       summaryParts.push('Phát hiện đồng hồ hệ thống bị chỉnh lùi so với mốc thời gian từng ghi nhận.');
@@ -675,12 +1728,13 @@ export function evaluatePendingDays(
       session: {
         ...working.session,
         currentStreak: streak,
-        violationCount,
+        longestStreak: Math.max(bestStreak, streak),
+        violationCount: mergedViolations.length,
         lastEvaluatedDate: lastEvaluated,
         maxObservedAt: effectiveNow,
         pendingOfflineReport: offlineReport,
       },
-      violations: [...sortedNew, ...working.violations],
+      violations: mergedViolations,
     },
     changed: true,
     newViolations: sortedNew,
@@ -694,11 +1748,15 @@ export function evaluatePendingDays(
  * Chốt sổ & Xét duyệt ngay lập tức cho ngày hiện tại (theo yêu cầu người dùng hoặc khi muốn kiểm tra kết quả cuối ngày ngay).
  */
 export function evaluateDayImmediately(
-  source: MonkDatabaseSchema,
+  rawSource: MonkDatabaseSchema,
   dateStr: string
 ): LawEvaluationResult {
+  const source = normalizeDatabaseViolations(rawSource).db;
   const config = getLawConfig(source);
   const findings = findDayViolations(source, dateStr, config);
+  const violatedNeglectItemIds = new Set(
+    findings.flatMap((f) => (f.neglectAtRiskItems || []).map((x) => x.itemId))
+  );
   const now = Date.now();
   const dayEnd = getShiftEndOfDayMs(
     dateStr,
@@ -706,9 +1764,15 @@ export function evaluateDayImmediately(
     getEffectiveNightStartTime(config)
   );
 
-  let working: MonkDatabaseSchema = source;
+  let working: MonkDatabaseSchema = recordRitualDayCloseOutcomes(
+    source,
+    dateStr,
+    config,
+    now,
+    violatedNeglectItemIds
+  );
   let streak = source.session.currentStreak;
-  let violationCount = source.session.violationCount;
+  let bestStreak = Math.max(computeHistoricalLongestStreak(source), streak);
   const newViolations: ViolationRecord[] = [];
   const cleanDays: string[] = [];
 
@@ -723,36 +1787,37 @@ export function evaluateDayImmediately(
       };
     }
 
-    for (const f of findings) {
-      newViolations.push({
-        id: `vio-auto-${dateStr}-${f.lawId}-${f.goalId || 'all'}-${now}`,
-        sessionId: source.session.id,
-        goalId: f.goalId,
-        goalTitle: f.goalTitle,
-        timestamp: now,
-        date: dateStr,
-        type: f.type,
-        reason: f.reason,
-        previousStreak: streak,
-        newTargetEndTime: source.session.currentTargetEndTime,
-        autoDetected: true,
-        details: f.details,
-      });
-      streak = 0;
-      violationCount += 1;
-    }
+    const consolidatedDayVio = buildConsolidatedDayViolation({
+      sessionId: source.session.id,
+      dateStr,
+      timestamp: now,
+      findings,
+      previousStreak: streak,
+      newTargetEndTime: source.session.currentTargetEndTime,
+    });
+    newViolations.push(consolidatedDayVio);
+    if (streak > bestStreak) bestStreak = streak;
+    streak = 0;
   } else if (!isRestDay(working, dateStr, config)) {
     const hadStrikes = working.dailyStrikes.some((s) => s.date === dateStr);
     const hadRituals = (working.ritualGroups || []).some((g) =>
       g.items.some(
-        (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualScheduledForDate(it, dateStr)
+        (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualApplicableForDate(it, dateStr)
       )
     );
-    if (hadStrikes || hadRituals) {
+    const hadSurvivalFocus =
+      isSurvivalDay(working, dateStr, config) &&
+      (working.focusSessionLogs || []).some(
+        (l) => l.date === dateStr && (l.durationMins || 0) >= 15
+      );
+    if (hadStrikes || hadRituals || hadSurvivalFocus) {
       streak += 1;
+      if (streak > bestStreak) bestStreak = streak;
       cleanDays.push(dateStr);
     }
   }
+
+  const mergedViolations = consolidateViolationsByDate([...newViolations, ...working.violations]);
 
   return {
     db: {
@@ -760,10 +1825,11 @@ export function evaluateDayImmediately(
       session: {
         ...working.session,
         currentStreak: streak,
-        violationCount,
+        longestStreak: Math.max(bestStreak, streak),
+        violationCount: mergedViolations.length,
         lastEvaluatedDate: dateStr,
       },
-      violations: [...newViolations, ...working.violations],
+      violations: mergedViolations,
     },
     changed: true,
     newViolations,
@@ -795,5 +1861,205 @@ export function getCurrentPendingObligations(
     cutoffMs,
     minutesLeft,
     findings,
+  };
+}
+
+/* =============================================================================
+   HỆ THỐNG NHẮC NHỞ POMODORO CHỦ ĐỘNG SAU KHI ĐI LÀM VỀ (ANTI-IDLE GUARD)
+   - Dùng chung giữa Giao diện React (App.tsx) và Daemon chạy nền (scripts/lawEngine.mjs)
+   - Tự động phát hiện khi người dùng đã đánh dấu tan ca / đi làm về nhưng quá
+     intervalMins phút chưa vào Pomodoro (khiến Quỹ Thời Gian tính là lãng phí).
+   - Tự động im lặng khi đang chạy Pomodoro/Flowtime, đang nghỉ ngắn, đang chạy
+     Routine Runner, trong giờ Ngủ / Khóa cứng chuẩn bị đi làm, Ngày Nghỉ Có Phép
+     hoặc đang trong thời gian Tạm Hoãn (Snooze).
+   ============================================================================= */
+
+export const DEFAULT_POMO_IDLE_REMINDER_CONFIG: PomoIdleReminderConfig = {
+  enabled: true,
+  intervalMins: 20,
+  onlyAfterWorkReturn: true,
+  showDesktopFloatingPopup: true,
+  playSoundAlert: true,
+};
+
+export function getPomoIdleReminderConfig(db: MonkDatabaseSchema): PomoIdleReminderConfig {
+  const raw = db?.session?.pomoIdleReminderConfig;
+  const merged = { ...DEFAULT_POMO_IDLE_REMINDER_CONFIG, ...(raw || {}) };
+  merged.intervalMins = Math.max(5, Math.min(120, Math.round(merged.intervalMins || 20)));
+  return merged;
+}
+
+function parseClockToMinsLocal(hhmm?: string): number | null {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm.trim())) return null;
+  const [h, m] = hhmm.trim().split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+export function isNowInSleepOrPrepSlot(
+  db: MonkDatabaseSchema,
+  shiftDateStr: string,
+  nowMs: number
+): boolean {
+  const days = db?.climbingSchedulePlan?.days;
+  if (!Array.isArray(days) || days.length === 0) return false;
+  const dow = getDayOfWeek(shiftDateStr);
+  const dayPlan = days.find((d) => d.dayOfWeek === dow);
+  if (!dayPlan || !Array.isArray(dayPlan.slots)) return false;
+
+  const dNow = new Date(nowMs);
+  const nowMins = dNow.getHours() * 60 + dNow.getMinutes();
+
+  for (const slot of dayPlan.slots) {
+    if (!slot || (slot.kind !== 'SLEEP' && slot.kind !== 'PREP_WORK')) continue;
+    const sM = parseClockToMinsLocal(slot.startTime);
+    const eM = parseClockToMinsLocal(slot.endTime);
+    if (sM === null || eM === null) continue;
+    if (sM === eM) continue;
+    if (sM < eM) {
+      if (nowMins >= sM && nowMins < eM) return true;
+    } else {
+      // Khung giờ qua nửa đêm (VD: 22:30 -> 06:00)
+      if (nowMins >= sM || nowMins < eM) return true;
+    }
+  }
+  return false;
+}
+
+export type PomoIdleSuppressReason =
+  | 'DISABLED'
+  | 'POMO_RUNNING'
+  | 'ON_BREAK'
+  | 'ROUTINE_RUNNING'
+  | 'REST_DAY'
+  | 'BEFORE_WORK_RETURN'
+  | 'SLEEP_OR_PREP'
+  | 'SNOOZED';
+
+export interface PomoIdleReminderStatus {
+  activeMonitoring: boolean;
+  suppressReason: PomoIdleSuppressReason | null;
+  shiftDateStr: string;
+  intervalMins: number;
+  idleMins: number;
+  minsUntilNextReminder: number;
+  shouldTriggerNow: boolean;
+  snoozedUntilMs: number | null;
+  untrackedAnchorMs: number | null;
+  workConfirmedAtMs: number | null;
+}
+
+export function evaluatePomoIdleReminderStatus(params: {
+  db: MonkDatabaseSchema;
+  nowMs?: number;
+  isPomoRunning?: boolean;
+  isOnBreak?: boolean;
+  isRoutineRunning?: boolean;
+  lastActivityOverrideMs?: number;
+  lastRemindedAtMs?: number;
+  fallbackStartMs?: number;
+}): PomoIdleReminderStatus {
+  const {
+    db,
+    nowMs = Date.now(),
+    isPomoRunning = false,
+    isOnBreak = false,
+    isRoutineRunning = false,
+    lastActivityOverrideMs = 0,
+    lastRemindedAtMs = 0,
+    fallbackStartMs = 0,
+  } = params;
+
+  const lawCfg = getLawConfig(db);
+  const nightStart = getEffectiveNightStartTime(lawCfg);
+  const shiftDateStr = getShiftDateStr(nowMs, lawCfg.workShiftMode, nightStart);
+  const cfg = getPomoIdleReminderConfig(db);
+  const intervalMins = cfg.intervalMins;
+  const intervalMs = intervalMins * 60000;
+  const todayWorkRec = db?.dailyWorkShiftLogs?.[shiftDateStr];
+  const workConfirmedAtMs = todayWorkRec?.confirmedAt || null;
+  const snoozedUntilMs = cfg.snoozedUntilMs && cfg.snoozedUntilMs > 0 ? cfg.snoozedUntilMs : null;
+
+  const makeSuppressed = (
+    reason: PomoIdleSuppressReason,
+    minsUntil: number = intervalMins
+  ): PomoIdleReminderStatus => ({
+    activeMonitoring: false,
+    suppressReason: reason,
+    shiftDateStr,
+    intervalMins,
+    idleMins: 0,
+    minsUntilNextReminder: minsUntil,
+    shouldTriggerNow: false,
+    snoozedUntilMs,
+    untrackedAnchorMs: null,
+    workConfirmedAtMs,
+  });
+
+  if (!cfg.enabled) return makeSuppressed('DISABLED');
+  if (isPomoRunning) return makeSuppressed('POMO_RUNNING');
+  if (isOnBreak) return makeSuppressed('ON_BREAK');
+  if (isRoutineRunning) return makeSuppressed('ROUTINE_RUNNING');
+  if (isRestDay(db, shiftDateStr, lawCfg)) return makeSuppressed('REST_DAY');
+  if (cfg.onlyAfterWorkReturn && !todayWorkRec) return makeSuppressed('BEFORE_WORK_RETURN');
+  if (snoozedUntilMs && snoozedUntilMs > nowMs) {
+    const minsLeft = Math.max(1, Math.ceil((snoozedUntilMs - nowMs) / 60000));
+    return makeSuppressed('SNOOZED', minsLeft);
+  }
+  if (isNowInSleepOrPrepSlot(db, shiftDateStr, nowMs)) {
+    return makeSuppressed('SLEEP_OR_PREP');
+  }
+
+  let latestFocusLogEnd = 0;
+  for (const log of db?.focusSessionLogs || []) {
+    if (!log || log.date !== shiftDateStr) continue;
+    if (log.activityType === 'WORK_SHIFT') continue;
+    const endTs = log.endedAt || 0;
+    if (endTs > latestFocusLogEnd && endTs <= nowMs) {
+      latestFocusLogEnd = endTs;
+    }
+  }
+
+  const anchorCandidates = [workConfirmedAtMs || 0, latestFocusLogEnd, lastActivityOverrideMs || 0];
+  let lastActivityMs = Math.max(...anchorCandidates);
+  if (lastActivityMs <= 0) {
+    lastActivityMs = fallbackStartMs > 0 && fallbackStartMs <= nowMs ? fallbackStartMs : nowMs;
+  }
+
+  const idleMs = Math.max(0, nowMs - lastActivityMs);
+  const idleMins = Math.floor(idleMs / 60000);
+
+  // Nếu vừa hết thời gian Snooze (VD: Hoãn 30p đã hết lúc 19:57) và chưa nhắc kể từ lúc hết snooze -> nhắc ngay!
+  const snoozeJustExpired = Boolean(
+    snoozedUntilMs &&
+      snoozedUntilMs <= nowMs &&
+      snoozedUntilMs > lastActivityMs &&
+      lastRemindedAtMs < snoozedUntilMs
+  );
+
+  const sinceLastRemindMs =
+    lastRemindedAtMs > lastActivityMs ? Math.max(0, nowMs - lastRemindedAtMs) : idleMs;
+
+  const shouldTriggerNow =
+    idleMs >= intervalMs && (snoozeJustExpired || sinceLastRemindMs >= intervalMs);
+
+  const effectiveElapsedForCountdown = snoozeJustExpired
+    ? intervalMs
+    : Math.min(idleMs, sinceLastRemindMs);
+  const minsUntilNextReminder = shouldTriggerNow
+    ? 0
+    : Math.max(1, Math.ceil((intervalMs - effectiveElapsedForCountdown) / 60000));
+
+  return {
+    activeMonitoring: true,
+    suppressReason: null,
+    shiftDateStr,
+    intervalMins,
+    idleMins,
+    minsUntilNextReminder,
+    shouldTriggerNow,
+    snoozedUntilMs,
+    untrackedAnchorMs: lastActivityMs,
+    workConfirmedAtMs,
   };
 }

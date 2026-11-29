@@ -1,11 +1,13 @@
 # Dependencies
 node_modules/
 
-# Local runtime data & app window profile
-data/
+# Local runtime data & app window profile (root /data/ only so src/data/ is tracked!)
+/data/
 .len-nui-app-profile/
 *.db
 *.sqlite
+*.lnkey
+*.lnvault
 
 # Windows machine-specific shortcuts & OS files
 *.lnk

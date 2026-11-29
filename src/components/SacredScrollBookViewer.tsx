@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -18,6 +18,7 @@ import { SacredScrollEntity, SacredScrollSnapshot } from '../types/models';
 import { WoodblockSealSvg } from './WoodblockSealSvg';
 import { soundEngine } from '../utils/soundEngine';
 import { desktopBridge, resolveProofImageUrl } from '../services/desktopBridge';
+import { ZoomableImageStage } from './ZoomableImageStage';
 
 interface SacredScrollBookViewerProps {
   scroll: SacredScrollEntity;
@@ -38,7 +39,8 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
   const [isStamped, setIsStamped] = useState(!isCeremonyMode);
   const [shakeScreen, setShakeScreen] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
-  const [zoomedPhoto, setZoomedPhoto] = useState<{
+  const [zoomedPhotoIndex, setZoomedPhotoIndex] = useState<number | null>(null);
+  const [zoomedExtraPhoto, setZoomedExtraPhoto] = useState<{
     uri: string;
     title: string;
     caption: string;
@@ -104,6 +106,30 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
   const journals = snapshot?.journals || [];
   const totalPages = 4;
 
+  useEffect(() => {
+    if (zoomedPhotoIndex === null && !zoomedExtraPhoto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setZoomedPhotoIndex(null);
+        setZoomedExtraPhoto(null);
+      } else if (zoomedPhotoIndex !== null && timelinePhotos.length > 1) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setZoomedPhotoIndex((i) =>
+            i === null ? null : (i - 1 + timelinePhotos.length) % timelinePhotos.length
+          );
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setZoomedPhotoIndex((i) =>
+            i === null ? null : (i + 1) % timelinePhotos.length
+          );
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomedPhotoIndex, zoomedExtraPhoto, timelinePhotos.length]);
+
   const handlePerformSealStamp = () => {
     soundEngine.playWoodblockStampSound();
     setShakeScreen(true);
@@ -144,7 +170,7 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
         </div>
         <div style="font-weight:bold; margin-bottom:6px;">Nhiệm vụ: ${p.taskTitle}</div>
         <div style="font-size:13px; font-style:italic; margin-bottom:8px;">“${p.caption}”</div>
-        <img src="${resolveProofImageUrl(p.uri, true)}" style="max-width:100%; max-height:260px; object-fit:contain; border:1px solid #1C1D1F;" />
+        <img src="${resolveProofImageUrl(p.uri, true)}" style="width:auto; height:auto; max-width:100%; max-height:320px; object-fit:contain; display:block; border:1px solid #1C1D1F; background:#111;" />
       </div>`
       )
       .join('');
@@ -157,6 +183,16 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
           Ngày Tự Vấn: ${j.date} | Số từ: ${j.validWordCount} | Độ tập trung: ${j.focusRating}/5
         </div>
         <p style="line-height:1.65; margin:0; text-align:justify;">${j.content}</p>
+        ${
+          j.imageUris && j.imageUris.length > 0
+            ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">${j.imageUris
+                .map(
+                  (u) =>
+                    `<img src="${resolveProofImageUrl(u, true)}" style="width:auto; height:auto; max-width:220px; max-height:160px; object-fit:contain; border:1px solid #1C1D1F; background:#111;" />`
+                )
+                .join('')}</div>`
+            : ''
+        }
         ${j.repentanceNote ? `<div style="margin-top:6px; font-size:12px; color:#555;">Cam kết / Ghi chú: ${j.repentanceNote}</div>` : ''}
       </div>`
       )
@@ -469,14 +505,10 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
                           <div className="xuan-timeline-card">
                             <div
                               className="xuan-timeline-img-wrap"
-                              onClick={() =>
-                                setZoomedPhoto({
-                                  uri: resolveProofImageUrl(item.uri),
-                                  title: item.taskTitle,
-                                  caption: item.caption,
-                                  timeStr,
-                                })
-                              }
+                              onClick={() => {
+                                setZoomedExtraPhoto(null);
+                                setZoomedPhotoIndex(idx);
+                              }}
                             >
                               <img src={resolveProofImageUrl(item.uri)} alt={item.taskTitle} />
                               <span className="xuan-zoom-hint">🔍 Bấm để phóng to</span>
@@ -576,6 +608,31 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
                           </span>
                         </div>
                         <p className="xuan-journal-body">{j.content}</p>
+                        {j.imageUris && j.imageUris.length > 0 && (
+                          <div className="saved-note-images-strip on-paper" style={{ marginTop: 8 }}>
+                            {j.imageUris.map((u, imgIdx) => {
+                              const resolved = resolveProofImageUrl(u);
+                              return (
+                                <button
+                                  key={`${j.id}-img-${imgIdx}`}
+                                  type="button"
+                                  className="saved-note-img-tile"
+                                  onClick={() => {
+                                    setZoomedPhotoIndex(null);
+                                    setZoomedExtraPhoto({
+                                      uri: resolved,
+                                      title: `Nhật Ký Tự Vấn (${j.date})`,
+                                      caption: j.repentanceNote || `Ảnh đính kèm #${imgIdx + 1}`,
+                                      timeStr: j.date,
+                                    });
+                                  }}
+                                >
+                                  <img src={resolved} alt={`Ảnh Tự Vấn ${imgIdx + 1}`} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         {j.repentanceNote && (
                           <div className="xuan-journal-repentance">
                             Bài học / Cam kết: {j.repentanceNote}
@@ -661,52 +718,98 @@ export const SacredScrollBookViewer: React.FC<SacredScrollBookViewerProps> = ({
           </div>
         )}
 
-        {/* Photo Lightbox Zoom Modal */}
-        {zoomedPhoto && (
-          <div
-            className="zen-modal-backdrop"
-            style={{ zIndex: 3500 }}
-            onClick={() => setZoomedPhoto(null)}
-          >
+        {/* Photo Lightbox Gallery Zoom Modal */}
+        {(zoomedPhotoIndex !== null || zoomedExtraPhoto) && (() => {
+          const isTimeline = zoomedPhotoIndex !== null && timelinePhotos[zoomedPhotoIndex];
+          const activeItem = isTimeline
+            ? {
+                uri: resolveProofImageUrl(timelinePhotos[zoomedPhotoIndex!].uri),
+                title: timelinePhotos[zoomedPhotoIndex!].taskTitle,
+                caption: timelinePhotos[zoomedPhotoIndex!].caption,
+                timeStr: new Date(timelinePhotos[zoomedPhotoIndex!].timestamp).toLocaleString('vi-VN'),
+              }
+            : zoomedExtraPhoto;
+          if (!activeItem) return null;
+          return (
             <div
-              className="zen-modal-card"
-              style={{ maxWidth: 960, textAlign: 'center' }}
-              onClick={(e) => e.stopPropagation()}
+              className="zen-modal-backdrop"
+              style={{ zIndex: 3500 }}
+              onClick={() => {
+                setZoomedPhotoIndex(null);
+                setZoomedExtraPhoto(null);
+              }}
             >
               <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 12,
-                }}
+                className="zen-modal-card lightbox-modal-card"
+                style={{ maxWidth: 1240, width: '96%', textAlign: 'center' }}
+                onClick={(e) => e.stopPropagation()}
               >
-                <div style={{ textAlign: 'left' }}>
-                  <span className="zen-tag-red">{zoomedPhoto.timeStr}</span>
-                  <h3 style={{ marginTop: 4 }}>{zoomedPhoto.title}</h3>
-                  <p className="zen-muted-text">“{zoomedPhoto.caption}”</p>
+                <div className="lightbox-nav-bar">
+                  <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="zen-tag-red">{activeItem.timeStr}</span>
+                      {isTimeline && timelinePhotos.length > 1 && (
+                        <span className="zen-tag-jade">
+                          Ảnh {zoomedPhotoIndex! + 1} / {timelinePhotos.length}
+                        </span>
+                      )}
+                    </div>
+                    <h3 style={{ marginTop: 4, marginBottom: 2 }}>{activeItem.title}</h3>
+                    <p className="zen-muted-text" style={{ margin: 0 }}>
+                      “{activeItem.caption}”
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+                    {isTimeline && timelinePhotos.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          className="zen-btn zen-btn-outline"
+                          style={{ padding: '6px 10px' }}
+                          onClick={() =>
+                            setZoomedPhotoIndex(
+                              (i) =>
+                                ((i ?? 0) - 1 + timelinePhotos.length) % timelinePhotos.length
+                            )
+                          }
+                        >
+                          <ChevronLeft size={16} /> Trước
+                        </button>
+                        <button
+                          type="button"
+                          className="zen-btn zen-btn-outline"
+                          style={{ padding: '6px 10px' }}
+                          onClick={() =>
+                            setZoomedPhotoIndex((i) => ((i ?? 0) + 1) % timelinePhotos.length)
+                          }
+                        >
+                          Sau <ChevronRight size={16} />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="zen-btn zen-btn-outline"
+                      onClick={() => {
+                        setZoomedPhotoIndex(null);
+                        setZoomedExtraPhoto(null);
+                      }}
+                    >
+                      <X size={16} /> Đóng ảnh
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="zen-btn zen-btn-outline"
-                  onClick={() => setZoomedPhoto(null)}
-                >
-                  <X size={16} /> Đóng ảnh
-                </button>
+                <div className="lightbox-stage">
+                  <ZoomableImageStage
+                    src={activeItem.uri}
+                    alt={activeItem.title}
+                    stageHeight={isTimeline && timelinePhotos.length > 1 ? '62vh' : '72vh'}
+                  />
+                </div>
               </div>
-              <img
-                src={resolveProofImageUrl(zoomedPhoto.uri)}
-                alt={zoomedPhoto.title}
-                style={{
-                  maxWidth: '100%',
-                  maxHeight: '72vh',
-                  objectFit: 'contain',
-                  border: '2px solid #2F6B57',
-                }}
-              />
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

@@ -75,7 +75,7 @@ export const DurationHMInput: React.FC<DurationHMInputProps> = ({
       return;
     }
 
-    if (hasDigit) {
+    if (hasDigit && rawTotal >= minMins && rawTotal <= maxTotalMins) {
       onChangeMins(clamped);
     }
   };

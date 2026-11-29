@@ -17,6 +17,7 @@ export interface AscentSessionEntity {
   currentTargetEndTime: number; // ms epoch
   isMonkModeOn: boolean;
   currentStreak: number;
+  longestStreak?: number; // Chuỗi ngày kỷ luật dài nhất từng đạt trong lịch sử
   violationCount: number;
   mottoText: string;
   whitelistedApps: WhitelistedAppItem[];
@@ -35,6 +36,57 @@ export interface AscentSessionEntity {
   heatmapResetAt?: number; // Timestamp lần cuối Reset dữ liệu Heatmap
   reduceMotion?: boolean; // Tắt hiệu ứng sương mù chuyển động trên nền để tiết kiệm CPU/pin
   timeAuditConfig?: TimeAuditConfig; // Cấu hình ngân sách ngủ / đi làm / sinh hoạt nền 24h
+  pomoIdleReminderConfig?: PomoIdleReminderConfig; // Cấu hình nhắc nhở vào Pomodoro sau khi tan ca / khi không chạy Pomodoro
+  survivalDays?: SurvivalDayRecord[]; // Danh sách Ngày Sinh Tồn (MVD) khi tăng ca / kiệt sức
+  activeTimerRecovery?: ActiveTimerRecoveryState | null; // Trạng thái bảo lưu phiên đang chạy khi sập nguồn/đóng đột ngột
+}
+
+export interface PomoIdleReminderConfig {
+  enabled: boolean; // Bật/tắt tự động nhắc khi không dùng Pomodoro (mặc định true)
+  intervalMins: number; // Khoảng thời gian không chạy Pomodoro thì nhắc (phút, mặc định 20)
+  onlyAfterWorkReturn: boolean; // Chỉ nhắc sau khi đã đánh dấu Tan ca / Đi làm về hoặc Nghỉ làm hôm nay (mặc định true)
+  showDesktopFloatingPopup: boolean; // Hiện thẻ nổi TopMost góc phải màn hình Windows đè lên mọi app khác (mặc định true)
+  playSoundAlert: boolean; // Gõ chuông thiền nhẹ khi nhắc (mặc định true)
+  snoozedUntilMs?: number; // Tạm hoãn nhắc nhở đến mốc timestamp (ms)
+}
+
+export type ViolationRootCause =
+  | 'OVERTIME_EXHAUSTION'
+  | 'SLEEP_DEPRIVATION'
+  | 'PHONE_SOCIAL_SCROLL'
+  | 'OVERAMBITIOUS_PLAN'
+  | 'UNEXPECTED_EMERGENCY'
+  | 'OTHER';
+
+export interface SurvivalDayRecord {
+  date: string; // YYYY-MM-DD
+  reason: string;
+  activatedAt: number;
+}
+
+export interface DailyBriefingRecord {
+  date: string; // YYYY-MM-DD
+  completedAt: number;
+  mitStrikeId?: string;
+  mitTitle?: string;
+  moodEnergy?: 1 | 2 | 3 | 4 | 5;
+  skipped?: boolean;
+}
+
+export interface ActiveTimerRecoveryState {
+  strikeId: string;
+  strikeTitle: string;
+  timerMode: 'POMODORO' | 'FLOWTIME';
+  running: boolean;
+  pomoTotalSeconds: number;
+  pomoSelectedMins: number;
+  pomoEndTimeMs: number | null;
+  pomoSecondsLeft: number;
+  overtimeBaseSecs: number;
+  overtimeStartMs: number | null;
+  flowAccumulatedSecs: number;
+  flowStartMs: number | null;
+  savedAtMs: number;
 }
 
 /** Phân loại hoạt động của To-Do & Nhật ký thời gian để kiểm toán quỹ thời gian */
@@ -95,12 +147,15 @@ export interface MountainLawConfig {
   emptyDayLawEnabled: boolean; // Luật 3: Không được để ngày trống (không có Todo nào)
   journalLawEnabled: boolean; // Luật 4: Ngày có Công Phá phải viết Tự Vấn
   ritualPassThresholdPct?: number; // Ngưỡng % tối thiểu Luật 2 (mặc định 70 — trên 69% theo khoa học)
+  ritualNeglectLawEnabled?: boolean; // Luật 2B: Bật chống bỏ sót lặp lại từng checkbox Nghi Thức (mặc định true)
+  ritualMaxConsecutiveMisses?: number; // Số lần chốt ngày bỏ sót liên tiếp 1 checkbox bị tính vi phạm (mặc định 3; mốc N-1 sẽ nhắc "1 lần nữa không làm sẽ tính vi phạm")
   workShiftMode?: WorkShiftMode; // 'DAY' | 'NIGHT' (Mặc định 'DAY')
   dayShiftStartTime?: string; // Giờ bắt đầu đi làm Ca Ngày (mặc định "08:00", linh hoạt "07:00" / "08:00"...)
   nightShiftStartTime?: string; // Giờ bắt đầu đi làm Ca Đêm (mặc định "19:00", linh hoạt "19:00" / "20:00"...)
   nightShiftStartHour?: number; // Giờ bắt đầu ca đêm (legacy/fallback, mặc định 19)
   maxDailyTaskModifications?: number; // Hạn ngạch sửa/xóa Todo mỗi ngày (mặc định 3)
   maxMonthlyRestDays?: number; // Số Thẻ Ngày Nghỉ Có Phép tối đa mỗi tháng (mặc định 2)
+  maxMonthlySurvivalDays?: number; // Số Thẻ Ngày Sinh Tồn (MVD) tối đa mỗi tháng (mặc định 4)
 }
 
 /** Nhật ký ghi nhận mỗi lần người dùng sửa tên hoặc xóa Todo (để kiểm soát kỷ luật) */
@@ -166,8 +221,21 @@ export interface RitualCheckItem {
   id: string;
   title: string;
   completedDates: Record<string, number>; // "YYYY-MM-DD" -> completedAt ms
+  /** Ngày người dùng đánh dấu "Không phát sinh hôm nay (N/A)" — miễn tính vào danh sách cần check & không tính bỏ sót */
+  skippedDates?: Record<string, { at: number; reason?: string }>;
+  /** true = Nghi thức theo tình huống (VD: rửa bát sau khi ăn) — chỉ tính vào danh sách cần check khi hôm đó có phát sinh/kích hoạt */
+  isConditional?: boolean;
+  /** Ngày đã bấm "Có phát sinh hôm nay" cho nghi thức theo tình huống (YYYY-MM-DD -> timestamp) */
+  activatedDates?: Record<string, number>;
+  missedDates?: Record<string, number>; // "YYYY-MM-DD" -> timestamp chốt ngày mà bước này được lên lịch nhưng KHÔNG hoàn thành
+  consecutiveMisses?: number; // Số ngày chốt liên tiếp gần nhất bị bỏ sót (đồng bộ khi chốt ngày)
+  neglectViolationCount?: number; // Số lần bước này từng chạm mốc vi phạm do bỏ sót lặp lại
+  lastNeglectViolationDate?: string; // YYYY-MM-DD — ngày gần nhất bị tính vi phạm Luật 2B cho bước này
+  maxConsecutiveMissesOverride?: number; // Mốc riêng cho checkbox này (0 = miễn tính vi phạm riêng; 2..7 = số lần riêng)
+  isCritical?: boolean; // Đánh dấu nghi thức sống còn (mặc định mốc 2 lần nếu không set override)
   createdAt?: number; // Dùng để Luật Núi không xử phạt thói quen vừa mới thêm vào
   daysOfWeek?: number[]; // 0=CN, 1=T2 ... 6=T7 (rỗng hoặc không có = mỗi ngày)
+  estimatedMins?: number; // Thời lượng gợi ý khi chạy Routine Runner
 }
 
 export interface RitualGroupEntity {
@@ -239,6 +307,8 @@ export interface DailyStrikeTodoEntity {
   proofAnalysis: ProofAnalysisResult | null;
   createdAt?: number;
   completedAt?: number;
+  isMitToday?: boolean; // Nhiệm vụ quan trọng nhất bắt buộc xong trong ngày (MIT)
+  linkedBookId?: string; // Gắn trực tiếp với quyển sách trong Thư Phòng Sách (nếu khởi chạy từ sách)
 }
 
 export interface ReflectionJournalEntity {
@@ -252,6 +322,34 @@ export interface ReflectionJournalEntity {
   submittedAt: number;
   focusRating: number; // 1..5
   repentanceNote: string;
+  imageUris?: string[]; // Nhiều ảnh đính kèm (ảnh sổ tay, ảnh kết quả ngày...)
+}
+
+export type ViolationType =
+  | 'DAILY_COMBINED'
+  | 'MISSED_RITUAL'
+  | 'REPEATED_RITUAL_SKIP'
+  | 'UNFINISHED_STRIKE'
+  | 'MISSED_JOURNAL'
+  | 'EMPTY_DAY'
+  | 'POW_POMODORO_ABANDONED'
+  | 'MANUAL_SIMULATION';
+
+export interface ViolationSubLogItem {
+  id: string;
+  lawId?:
+    | 'LAW_STRIKE'
+    | 'LAW_RITUAL'
+    | 'LAW_RITUAL_NEGLECT'
+    | 'LAW_EMPTY_DAY'
+    | 'LAW_JOURNAL'
+    | 'OTHER';
+  type: ViolationType;
+  goalId?: string;
+  goalTitle?: string;
+  reason: string;
+  details?: string[];
+  timestamp?: number;
 }
 
 export interface ViolationRecord {
@@ -259,20 +357,19 @@ export interface ViolationRecord {
   sessionId: string;
   goalId?: string;
   goalTitle?: string;
+  affectedGoalIds?: string[]; // Danh sách toàn bộ Đỉnh Núi có lỗi trong ngày vi phạm này
   timestamp: number;
   date: string;
-  type:
-    | 'MISSED_RITUAL'
-    | 'UNFINISHED_STRIKE'
-    | 'MISSED_JOURNAL'
-    | 'EMPTY_DAY'
-    | 'POW_POMODORO_ABANDONED'
-    | 'MANUAL_SIMULATION';
+  type: ViolationType;
   reason: string;
   previousStreak: number;
   newTargetEndTime: number;
   autoDetected?: boolean; // true = do Hệ thống Luật Núi tự động phát hiện
-  details?: string[]; // Danh sách chi tiết các việc bị bỏ dở
+  details?: string[]; // Danh sách chi tiết tổng hợp các việc bị bỏ dở
+  subLogs?: ViolationSubLogItem[]; // Nhật ký chi tiết từng lỗi đã mắc trong lần vi phạm ngày này (1 ngày = 1 vi phạm)
+  errorCount?: number; // Tổng số lỗi cụ thể đã gộp trong ngày vi phạm này
+  rootCause?: ViolationRootCause; // Nhãn khám nghiệm nguyên nhân (Post-Mortem)
+  postMortemNote?: string; // Bài học rút ra để sửa hệ thống
 }
 
 export interface SacredScrollSnapshot {
@@ -311,6 +408,8 @@ export type OptimizationCategory =
   | 'LIFE_TRICK'
   | 'IDEA_INSIGHT';
 
+export type OptimizationStatus = 'NEW' | 'TESTING' | 'PROVEN';
+
 export interface OptimizationNoteEntity {
   id: string;
   title: string;
@@ -321,6 +420,10 @@ export interface OptimizationNoteEntity {
   isPinned?: boolean;
   appliedCount?: number;
   lastAppliedDate?: string;
+  tags?: string[]; // Thẻ gắn kết liên app trong Sổ Ghi Chú & Tư Duy
+  impactRating?: 1 | 2 | 3 | 4 | 5; // Độ đỉnh / Mức tác động
+  status?: OptimizationStatus; // NEW | TESTING | PROVEN
+  imageUris?: string[]; // Nhiều ảnh minh họa / sơ đồ / ảnh chụp mẹo tối ưu
   createdAt: number;
   updatedAt: number;
 }
@@ -339,6 +442,14 @@ export interface DailyWorkShiftRecord {
   sleepOverrideMins?: number; // (Tùy chọn) Ghi đè số phút ngủ riêng cho ngày này
   isDayOffNoWork?: boolean; // true = hôm nay nghỉ làm (0p đi làm, 0p khóa chuẩn bị)
   confirmedAt: number;
+}
+
+export interface DailySleepRecord {
+  date: string; // Shift date YYYY-MM-DD
+  durationMins: number; // Tổng số phút ngủ thực tế của ngày này
+  startTime?: string; // Tùy chọn: "22:30"
+  endTime?: string; // Tùy chọn: "06:00"
+  updatedAt: number;
 }
 
 export type ScheduleStrategyMode =
@@ -394,6 +505,349 @@ export interface AIClimbingSchedulePlan {
   days: DayClimbingPlan[];
 }
 
+export type BookStatus = 'READING' | 'WANT_TO_READ' | 'COMPLETED' | 'PAUSED';
+
+export interface BookHighlightNote {
+  id: string;
+  content: string;
+  page?: number;
+  imageUris?: string[]; // Nhiều ảnh chụp trang sách / sơ đồ tư duy đính kèm trích dẫn
+  createdAt: number;
+}
+
+export interface BookReadingSessionLog {
+  id: string;
+  bookId: string;
+  date: string; // YYYY-MM-DD (shift date)
+  pagesRead: number;
+  durationMins: number;
+  note?: string;
+  loggedAt: number;
+}
+
+export interface BookEntity {
+  id: string;
+  title: string;
+  author?: string;
+  category?: string;
+  coverColor?: string;
+  coverImageUri?: string; // Ảnh bìa tải lên (/api/books/files/..., data:, hoặc https://...)
+  bookFileUri?: string; // File sách PDF / TXT / MD / HTML / EPUB lưu tại data/books/
+  bookFileName?: string; // Tên gốc của tệp sách
+  bookFileMime?: string; // MIME type tệp sách
+  bookFileSizeBytes?: number; // Dung lượng tệp sách (bytes)
+  readUrl?: string; // Link trang web đọc sách online
+  status: BookStatus;
+  totalPages: number;
+  currentPage: number;
+  linkedGoalId?: string;
+  whyRead?: string;
+  rating?: 1 | 2 | 3 | 4 | 5;
+  highlights: BookHighlightNote[];
+  startedAt?: number;
+  completedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SuperAppId = 'MONK' | 'CHINESE' | 'FINANCE' | 'NOTES' | 'VAULT';
+
+export type VaultItemCategory = 'LOGIN' | 'CARD' | 'API_KEY' | 'SECURE_NOTE';
+
+export interface VaultCustomField {
+  id: string;
+  label: string;
+  value: string;
+  hidden?: boolean;
+}
+
+/** Plaintext Vault Entry — ONLY exists in volatile RAM while Vault is unlocked. NEVER written plaintext to disk! */
+export interface VaultEntry {
+  id: string;
+  category: VaultItemCategory;
+  title: string;
+  username?: string;
+  password?: string;
+  urls?: string[];
+  totpSecret?: string;
+  cardHolder?: string;
+  cardNumber?: string;
+  cardExpiry?: string;
+  cardCvv?: string;
+  cardPin?: string;
+  notes?: string;
+  customFields?: VaultCustomField[];
+  tags?: string[];
+  isFavorite?: boolean;
+  passwordUpdatedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VaultDecryptedPayload {
+  schemaVersion: 1;
+  entries: VaultEntry[];
+  updatedAt: number;
+}
+
+/** Zero-Knowledge AES-256-GCM Encrypted Envelope stored on disk inside db.passwordVault */
+export interface EncryptedPasswordVaultEnvelope {
+  version: 1;
+  cipher: 'AES-256-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  saltB64: string;
+  ivB64: string;
+  ciphertextB64: string;
+  usesKeyFile: boolean;
+  keyFileHint?: string;
+  autoLockMins: number;
+  clipboardClearSecs: number;
+  lockOnWindowBlur?: boolean;
+  browserBridgeEnabled?: boolean;
+  itemCountHint?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type DiaryMood = 'RADIANT' | 'CALM' | 'NEUTRAL' | 'TIRED' | 'STRESSED';
+
+export interface DiaryNoteEntity {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  content: string; // Markdown rich notes
+  mood: DiaryMood;
+  energyLevel?: 1 | 2 | 3 | 4 | 5;
+  gratitudeItems?: string[];
+  highlightOfDay?: string;
+  tags: string[];
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  imageUris?: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type MindsetSourceType = 'SELF_INSIGHT' | 'BOOK' | 'PERSON' | 'MEDIA';
+
+export type MindsetDomain =
+  | 'SELF_PSYCHOLOGY'
+  | 'CAREER_DISCIPLINE'
+  | 'MONEY_WEALTH'
+  | 'RELATIONSHIPS'
+  | 'HEALTH_LIFESTYLE'
+  | 'PHILOSOPHY';
+
+export type MindsetMasteryStage = 'NEW' | 'PRACTICING' | 'INTERNALIZED';
+
+export interface MindsetNoteEntity {
+  id: string;
+  title: string;
+  coreQuote: string;
+  elaboration: string;
+  actionableTakeaway?: string;
+  sourceType: MindsetSourceType;
+  sourceName?: string;
+  sourceUrl?: string;
+  linkedBookId?: string;
+  domain: MindsetDomain;
+  masteryStage: MindsetMasteryStage;
+  reviewCount: number;
+  lastReviewedDate?: string;
+  tags: string[];
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  imageUris?: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NotesHubData {
+  diaryEntries: DiaryNoteEntity[];
+  mindsetNotes: MindsetNoteEntity[];
+  privacyDiaryBlur: boolean;
+  customPrompts?: string[];
+}
+
+export type HuayuCategoryId =
+  | 'all'
+  | 'listening'
+  | 'speaking'
+  | 'reading'
+  | 'vocab'
+  | 'grammar'
+  | 'exam'
+  | 'dictionary'
+  | 'video';
+
+export type HuayuLevel = 'all' | 'beginner' | 'intermediate' | 'advanced';
+
+export interface HuayuResourceItem {
+  id: string;
+  title: string;
+  url: string;
+  category: Exclude<HuayuCategoryId, 'all'>;
+  level: HuayuLevel;
+  tags: string[];
+  featured?: boolean;
+  desc: string;
+  tips?: string;
+  pricing?: string;
+  isCustom?: boolean;
+  createdAt?: number;
+}
+
+export interface HuayuHubData {
+  favorites: string[];
+  customResources: HuayuResourceItem[];
+  themeMode?: 'dark' | 'light';
+}
+
+export type FinanceWalletType =
+  | 'CASH'
+  | 'BANK'
+  | 'EWALLET'
+  | 'CREDIT_CARD'
+  | 'SAVINGS'
+  | 'INVESTMENT';
+
+export type FinanceTransactionType = 'EXPENSE' | 'INCOME' | 'TRANSFER';
+
+export type FinanceBudgetGroup = 'NEEDS' | 'WANTS' | 'SAVINGS';
+
+export type FinanceRecurringFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+
+export interface FinanceWallet {
+  id: string;
+  name: string;
+  type: FinanceWalletType;
+  initialBalance: number; // VND (âm nếu thẻ tín dụng đang có dư nợ ban đầu)
+  creditLimit?: number; // Hạn mức thẻ tín dụng (chỉ dùng cho CREDIT_CARD)
+  color: string;
+  icon: string;
+  note?: string;
+  includeInNetWorth: boolean;
+  archived?: boolean;
+  createdAt: number;
+}
+
+export interface FinanceCategory {
+  id: string;
+  name: string;
+  type: 'EXPENSE' | 'INCOME';
+  icon: string;
+  color: string;
+  budgetGroup?: FinanceBudgetGroup; // NEEDS (50%) | WANTS (30%) | SAVINGS (20%)
+  isSystem?: boolean;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  type: FinanceTransactionType;
+  amount: number; // Số tiền dương (VND)
+  date: string; // YYYY-MM-DD
+  walletId: string; // Ví nguồn (EXPENSE/TRANSFER) hoặc ví đích (INCOME)
+  toWalletId?: string; // Ví đích khi TRANSFER
+  categoryId?: string; // Không bắt buộc khi TRANSFER
+  note: string;
+  tags?: string[];
+  receiptImageUris?: string[]; // Ảnh hóa đơn / biên lai lưu ở /api/proofs
+  recurringId?: string;
+  debtId?: string;
+  savingsGoalId?: string;
+  createdAt: number;
+}
+
+export interface FinanceBudget {
+  id: string;
+  categoryId: string; // 'ALL_EXPENSE' (ngân sách tổng tháng) hoặc ID danh mục chi
+  monthKey: string; // 'DEFAULT' (áp dụng mọi tháng) hoặc 'YYYY-MM'
+  limitAmount: number;
+}
+
+export interface FinanceSavingsContribution {
+  id: string;
+  amount: number; // Dương = nạp, Âm = rút
+  date: string; // YYYY-MM-DD
+  note?: string;
+  walletId?: string;
+  transactionId?: string;
+  createdAt: number;
+}
+
+export interface FinanceSavingsGoal {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmount: number;
+  currentAmount: number;
+  targetDate?: string; // YYYY-MM-DD
+  linkedWalletId?: string;
+  note?: string;
+  isCompleted?: boolean;
+  contributions: FinanceSavingsContribution[];
+  createdAt: number;
+}
+
+export interface FinanceRecurringBill {
+  id: string;
+  title: string;
+  type: 'EXPENSE' | 'INCOME';
+  amount: number;
+  walletId: string;
+  categoryId: string;
+  frequency: FinanceRecurringFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  active: boolean;
+  note?: string;
+  lastPaidDate?: string;
+  createdAt: number;
+}
+
+export interface FinanceDebtPayment {
+  id: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  walletId?: string;
+  note?: string;
+  transactionId?: string;
+  createdAt: number;
+}
+
+export interface FinanceDebtRecord {
+  id: string;
+  direction: 'I_OWE' | 'OWED_TO_ME'; // I_OWE = Tôi đi vay (phải trả), OWED_TO_ME = Tôi cho vay (phải thu)
+  personName: string;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate?: string; // YYYY-MM-DD
+  note?: string;
+  isSettled: boolean;
+  payments: FinanceDebtPayment[];
+  createdAt: number;
+}
+
+export interface FinanceRule503020Config {
+  needsPct: number;
+  wantsPct: number;
+  savingsPct: number;
+}
+
+export interface FinanceHubData {
+  currency: string; // Mặc định 'VND'
+  privacyMode: boolean;
+  rule503020: FinanceRule503020Config;
+  wallets: FinanceWallet[];
+  categories: FinanceCategory[];
+  transactions: FinanceTransaction[];
+  budgets: FinanceBudget[];
+  savingsGoals: FinanceSavingsGoal[];
+  recurringBills: FinanceRecurringBill[];
+  debts: FinanceDebtRecord[];
+}
+
 export interface MonkDatabaseSchema {
   session: AscentSessionEntity;
   peakGoals: PeakGoalEntity[];
@@ -409,8 +863,38 @@ export interface MonkDatabaseSchema {
   focusSessionLogs?: FocusSessionLogEntity[];
   savedScheduleProfiles?: SavedScheduleProfile[];
   dailyWorkShiftLogs?: Record<string, DailyWorkShiftRecord>;
+  dailySleepLogs?: Record<string, DailySleepRecord>;
+  dailyBriefings?: Record<string, DailyBriefingRecord>;
+  books?: BookEntity[];
+  bookReadingLogs?: BookReadingSessionLog[];
+  readingDailyGoalPages?: number;
+  readingDailyGoalMins?: number;
+  huayuHub?: HuayuHubData;
+  financeHub?: FinanceHubData;
+  notesHub?: NotesHubData;
+  passwordVault?: EncryptedPasswordVaultEnvelope | null;
 }
 
 export type ConfirmDeleteTarget =
   | { kind: 'GOAL'; id: string; title: string; strikeCount: number }
   | { kind: 'RITUAL_GROUP'; id: string; title: string; itemCount: number };
+
+export interface ZoomedPhotoItem {
+  id?: string;
+  uri: string;
+  title: string;
+  caption: string;
+  dateStr: string;
+  strikeId?: string;
+}
+
+export interface ZoomedPhotoPayload {
+  uri: string;
+  title: string;
+  caption: string;
+  dateStr: string;
+  items?: ZoomedPhotoItem[];
+  activeIndex?: number;
+  strikeId?: string;
+  photoId?: string;
+}

@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Lên Núi Vault — Tự Điền Mật Khẩu Bảo Mật",
+  "version": "1.0.0",
+  "description": "Cầu nối điền tài khoản, mật khẩu & mã 2FA từ Két Mật Khẩu Zero-Knowledge Lên Núi Super App vào Chrome, Edge, Brave.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Lên Núi Vault — Tự Điền Mật Khẩu"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "trigger-autofill": {
+      "suggested_key": {
+        "default": "Alt+Shift+L"
+      },
+      "description": "Mở nhanh bảng điền tài khoản từ Két Lên Núi"
+    }
+  }
+}

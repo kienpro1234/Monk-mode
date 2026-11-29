@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Lên Núi Vault Autofill</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div class="seal">🔐</div>
+      <div>
+        <div class="title">Lên Núi Vault</div>
+        <div class="sub">Zero-Knowledge Autofill Bridge</div>
+      </div>
+      <button id="toggleSettingsBtn" class="icon-btn" title="Cài đặt Mã Ghép Nối">⚙️</button>
+    </header>
+
+    <div id="statusBar" class="status-bar">Đang kiểm tra kết nối...</div>
+
+    <section id="settingsPanel" class="panel hidden">
+      <label class="lbl">Địa chỉ Super App cục bộ</label>
+      <input id="serverUrlInput" type="text" class="inp" placeholder="http://127.0.0.1:5173" />
+      <label class="lbl">Mã Ghép Nối (Pairing Token 256-bit)</label>
+      <input id="tokenInput" type="password" class="inp" placeholder="Dán mã 64 ký tự từ tab Kết nối Trình duyệt..." />
+      <button id="saveConfigBtn" class="btn-primary">💾 Lưu &amp; Kiểm tra kết nối</button>
+    </section>
+
+    <section id="matchesSection">
+      <div id="siteBanner" class="site-banner">Trang hiện tại: ...</div>
+      <div id="matchesList" class="matches-list"></div>
+    </section>
+
+    <footer class="foot">
+      Phím tắt điền nhanh: <strong>Alt + Shift + L</strong>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

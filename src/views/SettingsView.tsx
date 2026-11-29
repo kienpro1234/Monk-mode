@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   Bot,
   Calendar,
   Camera,
@@ -19,14 +20,18 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { MonkDatabaseSchema, SIDE_QUEST_GOAL_ID } from '../types/models';
+import { MonkDatabaseSchema, PomoIdleReminderConfig, SIDE_QUEST_GOAL_ID } from '../types/models';
 import {
   AutoStartStatusInfo,
   DaemonStatusInfo,
   desktopBridge,
 } from '../services/desktopBridge';
 import { createDefaultOptimizationNotes } from '../services/defaultData';
-import { LawEvaluationResult, evaluatePendingDays } from '../services/mountainLaws';
+import {
+  LawEvaluationResult,
+  evaluatePendingDays,
+  getPomoIdleReminderConfig,
+} from '../services/mountainLaws';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
 
 type SettingsSubTab = 'DAEMON_MOTTO' | 'CLEAR_DATA' | 'BACKUP_RESET';
@@ -49,6 +54,7 @@ interface SettingsViewProps {
   onResetSelectedStateAfterWipe: (fresh: MonkDatabaseSchema) => void;
   onPlayTempleBell: (vol?: number) => void;
   onShowMessage: (title: string, msg: string, type?: 'danger' | 'info' | 'seal') => void;
+  onOpenPomoReminderNow?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -69,12 +75,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetSelectedStateAfterWipe,
   onPlayTempleBell,
   onShowMessage,
+  onOpenPomoReminderNow,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>('DAEMON_MOTTO');
   const [includeApiKeysInBackup, setIncludeApiKeysInBackup] = useState(false);
   const [isCleaningProofs, setIsCleaningProofs] = useState(false);
   const [isExportingPortable, setIsExportingPortable] = useState(false);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const pomoReminderCfg = useMemo(() => getPomoIdleReminderConfig(db), [db]);
+  const updatePomoReminderCfg = (patch: Partial<PomoIdleReminderConfig>) => {
+    onPersistDb((prev) => ({
+      ...prev,
+      session: {
+        ...prev.session,
+        pomoIdleReminderConfig: {
+          ...getPomoIdleReminderConfig(prev),
+          ...patch,
+        },
+      },
+    }));
+  };
 
   const accumulatedStats = useMemo(() => {
     const mountainStrikes = db.dailyStrikes.filter((s) => s.goalId !== SIDE_QUEST_GOAL_ID);
@@ -313,6 +334,141 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
             </label>
+
+            {/* Anti-Idle Pomodoro Reminder Box */}
+            <div className="pomo-reminder-settings-box">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginBottom: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <BellRing size={17} color="#f5b864" />
+                  <strong style={{ color: '#f3d9a8', fontSize: 14 }}>
+                    Nhắc Vào Pomodoro Chủ Động (Chống Quên Bấm Đồng Hồ Sau Khi Đi Làm Về)
+                  </strong>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="zen-muted-text" style={{ fontSize: 12 }}>
+                    Chu kỳ nhắc:
+                  </span>
+                  <select
+                    className="zen-input"
+                    style={{ padding: '4px 8px', fontSize: 12.5, width: 'auto' }}
+                    value={pomoReminderCfg.intervalMins}
+                    onChange={(e) =>
+                      updatePomoReminderCfg({ intervalMins: Number(e.target.value) || 20 })
+                    }
+                  >
+                    <option value={10}>Mỗi 10 phút</option>
+                    <option value={15}>Mỗi 15 phút</option>
+                    <option value={20}>Mỗi 20 phút (Khuyên dùng)</option>
+                    <option value={30}>Mỗi 30 phút</option>
+                    <option value={45}>Mỗi 45 phút</option>
+                  </select>
+                </div>
+              </div>
+
+              <p className="zen-muted-text" style={{ fontSize: 12.5, marginBottom: 10 }}>
+                Nếu bạn đã tan ca về nhà nhưng quên lên Công Phá / Việc Vặt hoặc quên bật Pomodoro,
+                hệ thống sẽ hiện thẻ nhắc ngay lập tức để bạn nhận ra &amp; bấm vào làm (hoặc ghi bù
+                phút đã làm), tránh bị tính oan là thời gian lãng phí. Tự động im lặng khi bạn đang
+                chạy Pomodoro, đang nghỉ giải lao, đang trong khung giờ Ngủ/Chuẩn bị, hoặc Ngày Nghỉ.
+              </p>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <label className="settings-toggle-row" style={{ padding: '8px 10px' }}>
+                  <input
+                    type="checkbox"
+                    checked={pomoReminderCfg.enabled}
+                    onChange={(e) => updatePomoReminderCfg({ enabled: e.target.checked })}
+                  />
+                  <div>
+                    <strong>Bật nhắc nhở tự động khi rảnh không chạy Pomodoro</strong>
+                  </div>
+                </label>
+
+                <label className="settings-toggle-row" style={{ padding: '8px 10px' }}>
+                  <input
+                    type="checkbox"
+                    checked={pomoReminderCfg.onlyAfterWorkReturn}
+                    disabled={!pomoReminderCfg.enabled}
+                    onChange={(e) =>
+                      updatePomoReminderCfg({ onlyAfterWorkReturn: e.target.checked })
+                    }
+                  />
+                  <div>
+                    <strong>Chỉ nhắc sau khi đã đánh dấu "Đã đi làm về / Tan ca" hôm nay</strong>
+                    <div className="zen-muted-text" style={{ fontSize: 12 }}>
+                      Tắt mục này nếu bạn muốn hệ thống nhắc cả trong ngày nghỉ / làm việc tự do tại nhà.
+                    </div>
+                  </div>
+                </label>
+
+                <label className="settings-toggle-row" style={{ padding: '8px 10px' }}>
+                  <input
+                    type="checkbox"
+                    checked={pomoReminderCfg.showDesktopFloatingPopup}
+                    disabled={!pomoReminderCfg.enabled}
+                    onChange={(e) =>
+                      updatePomoReminderCfg({ showDesktopFloatingPopup: e.target.checked })
+                    }
+                  />
+                  <div>
+                    <strong>Hiện thẻ nổi Windows (TopMost) nổi đè lên Chrome / VS Code / PDF</strong>
+                    <div className="zen-muted-text" style={{ fontSize: 12 }}>
+                      Nổi ở góc dưới bên phải màn hình mà không cướp con trỏ gõ phím, tự đóng khi bạn bấm Pomodoro.
+                    </div>
+                  </div>
+                </label>
+
+                <label className="settings-toggle-row" style={{ padding: '8px 10px' }}>
+                  <input
+                    type="checkbox"
+                    checked={pomoReminderCfg.playSoundAlert}
+                    disabled={!pomoReminderCfg.enabled}
+                    onChange={(e) => updatePomoReminderCfg({ playSoundAlert: e.target.checked })}
+                  />
+                  <div>
+                    <strong>Phát tiếng chuông nhắc nhẹ khi cảnh báo xuất hiện</strong>
+                  </div>
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="zen-btn zen-btn-outline"
+                  style={{ fontSize: 12.5, padding: '6px 12px', borderColor: 'rgba(245,184,100,0.45)', color: '#f3d9a8' }}
+                  onClick={async () => {
+                    if (pomoReminderCfg.playSoundAlert) {
+                      onPlayTempleBell(0.6);
+                    }
+                    const ok = await desktopBridge.triggerTestPomoReminderPopup(
+                      pomoReminderCfg.intervalMins,
+                      pomoReminderCfg.playSoundAlert
+                    );
+                    if (onOpenPomoReminderNow) {
+                      onOpenPomoReminderNow();
+                    }
+                    onShowMessage(
+                      ok ? '🔔 ĐÃ BẮN THẺ NHẮC WINDOWS & TRONG APP!' : '🔔 ĐÃ MỞ THẺ NHẮC POMODORO!',
+                      ok
+                        ? 'Kiểm tra góc dưới bên phải màn hình Windows — thẻ nhắc nổi TopMost vừa xuất hiện!'
+                        : 'Đã mở hộp nhắc Pomodoro trong app. (Khởi động lại 1 lần từ System Tray nếu thẻ nổi Windows chưa hiện.)',
+                      'seal'
+                    );
+                  }}
+                >
+                  <BellRing size={14} /> Thử Hiện Thẻ Nhắc Ngay
+                </button>
+              </div>
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>

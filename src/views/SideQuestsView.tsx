@@ -17,8 +17,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DailyStrikeTodoEntity, TodoActivityType } from '../types/models';
-import { resolveProofImageUrl } from '../services/desktopBridge';
+import { DailyStrikeTodoEntity, TodoActivityType, ZoomedPhotoPayload } from '../types/models';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
+import { SafeNumberInput } from '../components/SafeNumberInput';
+import { StrikeProofStrip } from '../components/StrikeProofStrip';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
 import {
   ACTIVITY_TYPE_META,
@@ -66,8 +68,9 @@ interface SideQuestsViewProps {
   ) => void;
   onEnterFocusStrike: (strike: DailyStrikeTodoEntity, autoStart?: boolean) => void;
   onCompleteStrikeAction: (strike: DailyStrikeTodoEntity) => void;
+  onOpenProofModal?: (strike: DailyStrikeTodoEntity, markCompleteAfterProof: boolean) => void;
   onDeleteSideQuest: (strikeId: string) => void;
-  onZoomPhoto: (photo: { uri: string; title: string; caption: string; dateStr: string }) => void;
+  onZoomPhoto: (photo: ZoomedPhotoPayload) => void;
 }
 
 export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
@@ -88,6 +91,7 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
   onUpdateSideQuest,
   onEnterFocusStrike,
   onCompleteStrikeAction,
+  onOpenProofModal,
   onDeleteSideQuest,
   onZoomPhoto,
 }) => {
@@ -195,11 +199,18 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
           }}
         >
           <div className="inline-add-header">+ Thêm Việc Vặt / Hoạt Động Cần Làm Ngay:</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) 0.7fr auto', gap: 10 }}>
-            <input
-              type="text"
-              className="zen-input"
-              placeholder="VD: Dọn bàn học, đi đổ rác, phơi đồ, chơi game 30p có kiểm soát..."
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1.3fr) 0.7fr auto',
+              gap: 10,
+              alignItems: 'start',
+            }}
+          >
+            <AutoGrowTextarea
+              minRows={1}
+              maxRows={6}
+              placeholder="VD: Dọn bàn học, đi đổ rác, phơi đồ (Enter / Shift+Enter để xuống dòng • Ctrl+Enter thêm nhanh)..."
               value={sideQuestTitle}
               onChange={(e) => onChangeTitle(e.target.value)}
               required
@@ -218,14 +229,15 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
             </select>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Flame size={14} color="#A8D8C6" />
-              <input
-                type="number"
+              <SafeNumberInput
                 className="zen-input"
-                style={{ width: 68, padding: '6px 8px' }}
+                style={{ width: 68, padding: '6px 8px', textAlign: 'center' }}
                 min={5}
                 max={120}
+                fallback={15}
                 value={sideQuestPomo}
-                onChange={(e) => onChangePomo(Number(e.target.value))}
+                onChange={onChangePomo}
+                ariaLabel="Thời lượng việc vặt (phút)"
               />
               <span className="zen-muted-text" style={{ fontSize: 13 }}>
                 phút
@@ -320,7 +332,6 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
               const isDone = strike.status === 'COMPLETED';
               const isCarriedOver = !isDone && strike.date !== todayStr;
               const isEditingThis = editingId === strike.id;
-              const resolvedThumb = resolveProofImageUrl(strike.proofPhotoUri);
 
               if (isEditingThis) {
                 return (
@@ -351,29 +362,32 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
                         display: 'grid',
                         gridTemplateColumns: '1.2fr 0.9fr 0.8fr',
                         gap: 10,
+                        alignItems: 'start',
                         marginBottom: 10,
                       }}
                     >
                       <div>
                         <label className="zen-label">Tên Việc Vặt *</label>
-                        <input
-                          type="text"
-                          className="zen-input"
+                        <AutoGrowTextarea
+                          minRows={1}
+                          maxRows={5}
                           style={{ width: '100%' }}
                           value={editTitleDraft}
                           onChange={(e) => setEditTitleDraft(e.target.value)}
+                          onCtrlEnter={() => handleSaveEdit(strike.id)}
                           autoFocus
                         />
                       </div>
                       <div>
                         <label className="zen-label">Ghi chú (tùy chọn)</label>
-                        <input
-                          type="text"
-                          className="zen-input"
+                        <AutoGrowTextarea
+                          minRows={1}
+                          maxRows={5}
                           style={{ width: '100%' }}
                           placeholder="Ghi chú nhanh..."
                           value={editNotesDraft}
                           onChange={(e) => setEditNotesDraft(e.target.value)}
+                          onCtrlEnter={() => handleSaveEdit(strike.id)}
                         />
                       </div>
                       <div>
@@ -407,14 +421,15 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                           <span style={{ fontSize: 12.5, color: '#B8B4A9' }}>Pomodoro:</span>
-                          <input
-                            type="number"
+                          <SafeNumberInput
                             className="zen-input"
-                            style={{ width: 66, padding: '4px 8px' }}
+                            style={{ width: 66, padding: '4px 8px', textAlign: 'center' }}
                             min={5}
                             max={180}
+                            fallback={15}
                             value={editPomoDraft}
-                            onChange={(e) => setEditPomoDraft(Number(e.target.value))}
+                            onChange={setEditPomoDraft}
+                            ariaLabel="Thời lượng sửa việc vặt (phút)"
                           />
                           {[5, 10, 15, 25, 30, 45].map((m) => (
                             <button
@@ -550,7 +565,7 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
                       {strike.title}
                     </div>
                     {strike.notes && (
-                      <div style={{ fontSize: 12.5, color: '#B8B4A9', marginTop: 3 }}>
+                      <div style={{ fontSize: 12.5, color: '#B8B4A9', marginTop: 3, whiteSpace: 'pre-wrap' }}>
                         {strike.notes}
                       </div>
                     )}
@@ -559,25 +574,13 @@ export const SideQuestsView: React.FC<SideQuestsViewProps> = ({
                         ✓ Xong lúc {new Date(strike.completedAt).toLocaleString('vi-VN')}
                       </div>
                     )}
-                    {resolvedThumb && (
-                      <div
-                        className="inline-proof-thumb"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onZoomPhoto({
-                            uri: resolvedThumb,
-                            title: strike.title,
-                            caption: strike.proofPhotoCaption || strike.title,
-                            dateStr: strike.date,
-                          });
-                        }}
-                      >
-                        <img src={resolvedThumb} alt={strike.title} />
-                        <div>
-                          <strong style={{ color: '#A8D8C6' }}>📷 Ảnh bằng chứng đã lưu</strong>
-                        </div>
-                      </div>
-                    )}
+                    <StrikeProofStrip
+                      strike={strike}
+                      onZoomPhoto={onZoomPhoto}
+                      onAddMorePhotos={
+                        onOpenProofModal ? () => onOpenProofModal(strike, false) : undefined
+                      }
+                    />
                   </div>
 
                   <div className="task-actions-col" onClick={(e) => e.stopPropagation()}>

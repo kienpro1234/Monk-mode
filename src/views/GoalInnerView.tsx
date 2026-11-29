@@ -26,10 +26,16 @@ import {
   PeakGoalEntity,
   ReflectionJournalEntity,
   TodoActivityType,
+  ZoomedPhotoItem,
+  ZoomedPhotoPayload,
 } from '../types/models';
 import { resolveProofImageUrl } from '../services/desktopBridge';
 import { analyzeReflectionText } from '../utils/proofOfWork';
 import { RitualsView } from './RitualsView';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
+import { MultiImageAttachBar } from '../components/MultiImageAttachBar';
+import { SafeNumberInput } from '../components/SafeNumberInput';
+import { StrikeProofStrip } from '../components/StrikeProofStrip';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
 import {
   ACTIVITY_TYPE_META,
@@ -51,6 +57,7 @@ interface GoalInnerViewProps {
   draggingRitualItem: { groupId: string; itemId: string; itemIndex: number } | null;
   dragOverTargetIndex: { groupId: string; itemIndex: number } | null;
   onChangeInnerTab: (tab: InnerGoalTab) => void;
+  onSwitchGoal?: (goalId: string) => void;
   onPersistDb: (updater: (prev: MonkDatabaseSchema) => MonkDatabaseSchema) => void;
   onToggleMilestone: (goalId: string, milestoneId: string) => void;
   onQuickAddChecklistItem: (goalId: string, rawTitle: string) => void;
@@ -62,7 +69,7 @@ interface GoalInnerViewProps {
   onRequestEditStrike: (strike: DailyStrikeTodoEntity) => void;
   onRequestDeleteStrike: (strike: DailyStrikeTodoEntity) => void;
   onLaunchConquerCeremony: (goal: PeakGoalEntity) => void;
-  onZoomPhoto: (photo: { uri: string; title: string; caption: string; dateStr: string }) => void;
+  onZoomPhoto: (photo: ZoomedPhotoPayload) => void;
   onPlayWoodenFish: (volume?: number) => void;
   onPlayWoodblockStamp: () => void;
   onShowMessage: (title: string, msg: string, type?: 'danger' | 'info' | 'seal') => void;
@@ -79,7 +86,7 @@ interface GoalInnerViewProps {
   onMoveRitualItem: (groupId: string, fromIndex: number, direction: 'UP' | 'DOWN') => void;
 }
 
-export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
+export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
   db,
   selectedGoal,
   innerTab,
@@ -91,6 +98,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
   draggingRitualItem,
   dragOverTargetIndex,
   onChangeInnerTab,
+  onSwitchGoal,
   onPersistDb,
   onToggleMilestone,
   onQuickAddChecklistItem,
@@ -126,6 +134,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
   const [journalDraft, setJournalDraft] = useState('');
   const [repentanceDraft, setRepentanceDraft] = useState('');
   const [focusRatingDraft, setFocusRatingDraft] = useState(5);
+  const [journalImagesDraft, setJournalImagesDraft] = useState<string[]>([]);
 
   const goalsMap = useMemo(() => new Map([[selectedGoal.id, selectedGoal]]), [selectedGoal]);
   const defaultGoalActivityType = useMemo(
@@ -158,6 +167,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
       focusRating: focusRatingDraft,
       repentanceNote:
         repentanceDraft.trim() || 'Giữ vững kỷ luật, tiến thêm một bước vững chắc tới đỉnh núi.',
+      imageUris: journalImagesDraft.length > 0 ? [...journalImagesDraft] : undefined,
     };
     onPlayWoodblockStamp();
     onPersistDb((prev) => ({
@@ -166,9 +176,12 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
     }));
     setJournalDraft('');
     setRepentanceDraft('');
+    setJournalImagesDraft([]);
     onShowMessage(
       '✍️ ĐÃ LƯU NHẬT KÝ TỰ VẤN VÀO LỊCH SỬ ĐỈNH NÚI',
-      `Bản ghi Tự Vấn (${entry.validWordCount} từ) đã được lưu vĩnh viễn vào hành trình của Đỉnh Núi.`,
+      `Bản ghi Tự Vấn (${entry.validWordCount} từ${
+        entry.imageUris?.length ? ` • ${entry.imageUris.length} ảnh đính kèm` : ''
+      }) đã được lưu vĩnh viễn vào hành trình của Đỉnh Núi.`,
       'seal'
     );
   };
@@ -284,21 +297,18 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                 </p>
               )}
 
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <input
-                  type="text"
-                  className="zen-input"
+              <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'flex-start' }}>
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={5}
                   style={{ flex: 1, padding: '7px 12px', fontSize: 13.5 }}
-                  placeholder="+ Thêm đầu việc vào Checklist mục tiêu này (nhấn Enter hoặc bấm Thêm)..."
+                  placeholder="+ Thêm đầu việc vào Checklist mục tiêu này (Enter xuống dòng • Ctrl+Enter thêm nhanh)..."
                   value={quickChecklistInput}
                   onChange={(e) => setQuickChecklistInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      if (!quickChecklistInput.trim()) return;
-                      onQuickAddChecklistItem(selectedGoal.id, quickChecklistInput);
-                      setQuickChecklistInput('');
-                    }
+                  onCtrlEnter={() => {
+                    if (!quickChecklistInput.trim()) return;
+                    onQuickAddChecklistItem(selectedGoal.id, quickChecklistInput);
+                    setQuickChecklistInput('');
                   }}
                 />
                 <button
@@ -350,21 +360,28 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
               }}
             >
               <div className="inline-add-header">
-                + Thêm To-Do Công Phá Mới Cho Đỉnh Núi "{selectedGoal.title}":
+                + Thêm To-Do Công Phá Mới Cho Đỉnh Núi "{selectedGoal.title}" (Enter để xuống dòng):
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.9fr 0.9fr', gap: 10 }}>
-                <input
-                  type="text"
-                  className="zen-input"
-                  placeholder="Nhập việc cụ thể cần hoàn thành hôm nay (VD: Viết 1 bài luận HSK 6 đề số 6...)"
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1.3fr 0.9fr 0.9fr',
+                  gap: 10,
+                  alignItems: 'start',
+                }}
+              >
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={6}
+                  placeholder="Nhập việc cụ thể cần hoàn thành hôm nay (Enter / Shift+Enter để xuống dòng • Ctrl+Enter thêm nhanh)..."
                   value={newStrikeTitle}
                   onChange={(e) => setNewStrikeTitle(e.target.value)}
                   required
                 />
-                <input
-                  type="text"
-                  className="zen-input"
-                  placeholder="Ghi chú bước làm (tùy chọn)..."
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={6}
+                  placeholder="Ghi chú bước làm (Enter để xuống dòng, tùy chọn)..."
                   value={newStrikeNotes}
                   onChange={(e) => setNewStrikeNotes(e.target.value)}
                 />
@@ -387,14 +404,15 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <Flame size={14} color="#A8D8C6" />
                     <span>Thời lượng Pomodoro (phút):</span>
-                    <input
-                      type="number"
+                    <SafeNumberInput
                       className="zen-input"
-                      style={{ width: 72, padding: '5px 8px' }}
+                      style={{ width: 72, padding: '5px 8px', textAlign: 'center' }}
                       min={5}
                       max={180}
+                      fallback={25}
                       value={newStrikePomo}
-                      onChange={(e) => setNewStrikePomo(Number(e.target.value))}
+                      onChange={setNewStrikePomo}
+                      ariaLabel="Thời lượng Pomodoro (phút)"
                     />
                   </label>
 
@@ -461,10 +479,13 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                 })
                 .map((strike) => {
                   const isDone = strike.status === 'COMPLETED';
-                  const hasPhoto =
-                    Boolean(strike.proofPhotoUri) ||
-                    Boolean(strike.proofPhotosList && strike.proofPhotosList.length > 0);
-                  const resolvedThumb = resolveProofImageUrl(strike.proofPhotoUri);
+                  const photoCount =
+                    strike.proofPhotosList && strike.proofPhotosList.length > 0
+                      ? strike.proofPhotosList.length
+                      : strike.proofPhotoUri
+                      ? 1
+                      : 0;
+                  const hasPhoto = photoCount > 0;
                   const actType = inferTodoActivityType(strike, goalsMap);
                   const actMeta = ACTIVITY_TYPE_META[actType];
 
@@ -558,7 +579,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                                 background: 'rgba(76, 175, 80, 0.15)',
                               }}
                             >
-                              ✓ Đã có ảnh bằng chứng
+                              ✓ Đã có {photoCount} ảnh bằng chứng
                             </span>
                           )}
                         </div>
@@ -593,30 +614,11 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                           </div>
                         )}
 
-                        {resolvedThumb && (
-                          <div
-                            className="inline-proof-thumb"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onZoomPhoto({
-                                uri: resolvedThumb,
-                                title: strike.title,
-                                caption: strike.proofPhotoCaption || strike.title,
-                                dateStr: strike.date,
-                              });
-                            }}
-                          >
-                            <img src={resolvedThumb} alt={strike.title} />
-                            <div>
-                              <strong style={{ color: '#A8D8C6' }}>
-                                📷 Ảnh bằng chứng đã lưu Tàng Kinh Các
-                              </strong>
-                              <div style={{ fontSize: 12, color: '#d0ccc0' }}>
-                                “{strike.proofPhotoCaption || strike.title}”
-                              </div>
-                            </div>
-                          </div>
-                        )}
+                        <StrikeProofStrip
+                          strike={strike}
+                          onZoomPhoto={onZoomPhoto}
+                          onAddMorePhotos={() => onOpenProofModal(strike, false)}
+                        />
                       </div>
 
                       <div className="task-actions-col" onClick={(e) => e.stopPropagation()}>
@@ -643,7 +645,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                           onClick={() => onOpenProofModal(strike, !isDone)}
                         >
                           <Upload size={13} />
-                          <span>{hasPhoto ? 'Thêm / Đổi Ảnh PoW' : 'Up Ảnh PoW'}</span>
+                          <span>{hasPhoto ? 'Thêm Ảnh PoW' : 'Up Ảnh PoW'}</span>
                         </button>
 
                         <button
@@ -688,12 +690,12 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
           <div className="reflection-layout">
             <div className="zen-card reflection-editor-card">
               <div className="section-header-row" style={{ marginBottom: 12 }}>
-                <div>
+                <div style={{ flex: '1 1 320px', minWidth: 0 }}>
                   <span className="zen-tag-red">
                     NHẬT KÝ TỰ VẤN — GẮN VỚI ĐỈNH NÚI: {selectedGoal.title.toUpperCase()}
                   </span>
                   <h2 className="section-title" style={{ marginTop: 6 }}>
-                    ✍️ Tự Vấn & Đúc Kết Hành Trình Leo Núi Mỗi Ngày
+                    ✍️ Tự Vấn &amp; Đúc Kết Hành Trình Leo Núi Mỗi Ngày
                   </h2>
                   <p className="zen-muted-text" style={{ fontSize: 13 }}>
                     Mọi dòng Tự Vấn bạn viết tại đây đều được lưu trữ vĩnh viễn trong hồ sơ lịch sử
@@ -701,6 +703,32 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                     Kinh Các khi bạn chạm đỉnh.
                   </p>
                 </div>
+
+                {onSwitchGoal && db.peakGoals.length > 1 && (
+                  <div style={{ minWidth: 220 }}>
+                    <label className="zen-label" style={{ marginBottom: 4 }}>
+                      Đổi nhanh Đỉnh Núi Tự Vấn:
+                    </label>
+                    <select
+                      className="zen-input"
+                      style={{ width: '100%', fontSize: 12.5 }}
+                      value={selectedGoal.id}
+                      onChange={(e) => onSwitchGoal(e.target.value)}
+                    >
+                      {db.peakGoals.map((g, gIdx) => {
+                        const hasStrikeToday = db.dailyStrikes.some(
+                          (s) => s.goalId === g.id && s.date === todayStr
+                        );
+                        return (
+                          <option key={g.id} value={g.id}>
+                            {hasStrikeToday ? '⚔️ ' : '⛰️ '}Núi #{gIdx + 1}: {g.title}
+                            {hasStrikeToday ? ' (Có công phá hôm nay)' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <form onSubmit={handleSubmitJournal}>
@@ -721,9 +749,9 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                     alignItems: 'center',
                   }}
                 >
-                  <input
-                    type="text"
-                    className="zen-input"
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={4}
                     placeholder="Bài học cốt lõi / Lời hứa cho ngày mai..."
                     value={repentanceDraft}
                     onChange={(e) => setRepentanceDraft(e.target.value)}
@@ -742,6 +770,17 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                       <option value={1}>1/5 ⭐ — Cần nghiêm khắc chấn chỉnh</option>
                     </select>
                   </label>
+                </div>
+
+                <div style={{ marginTop: 10 }}>
+                  <MultiImageAttachBar
+                    imageUris={journalImagesDraft}
+                    onChange={setJournalImagesDraft}
+                    uploadPrefix="journal"
+                    label="Đính kèm nhiều ảnh Tự Vấn"
+                    onZoomPhoto={onZoomPhoto}
+                    zoomTitle={`Tự Vấn: ${selectedGoal.title}`}
+                  />
                 </div>
 
                 <div className="lexical-inspector-bar">
@@ -804,6 +843,40 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                         </span>
                       </div>
                       <p>{j.content}</p>
+                      {j.imageUris && j.imageUris.length > 0 && (
+                        <div className="saved-note-images-strip on-paper">
+                          {j.imageUris.map((rawUri, imgIdx) => {
+                            const resolved = resolveProofImageUrl(rawUri);
+                            const gallery: ZoomedPhotoItem[] = (j.imageUris || []).map((u, gi) => ({
+                              id: `${j.id}-img-${gi}`,
+                              uri: resolveProofImageUrl(u),
+                              title: `Tự Vấn: ${selectedGoal.title}`,
+                              caption: j.repentanceNote || `Ảnh Tự Vấn #${gi + 1}`,
+                              dateStr: `Ngày ${j.date}`,
+                            }));
+                            return (
+                              <button
+                                key={`${j.id}-img-${imgIdx}`}
+                                type="button"
+                                className="saved-note-img-tile"
+                                onClick={() =>
+                                  onZoomPhoto({
+                                    uri: resolved,
+                                    title: `Tự Vấn: ${selectedGoal.title}`,
+                                    caption: j.repentanceNote || `Ảnh Tự Vấn #${imgIdx + 1}`,
+                                    dateStr: `Ngày ${j.date}`,
+                                    items: gallery,
+                                    activeIndex: imgIdx,
+                                  })
+                                }
+                                title={`Xem ảnh ${imgIdx + 1}/${j.imageUris!.length}`}
+                              >
+                                <img src={resolved} alt={`Ảnh Tự Vấn ${imgIdx + 1}`} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                       <div className="journal-item-footer">
                         <span>{j.repentanceNote}</span>
                       </div>
@@ -888,6 +961,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                 const goalStrikes = db.dailyStrikes.filter((s) => s.goalId === selectedGoal.id);
                 const photos: Array<{
                   id: string;
+                  strikeId: string;
                   uri: string;
                   taskTitle: string;
                   caption: string;
@@ -900,6 +974,7 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                     for (const p of s.proofPhotosList) {
                       photos.push({
                         id: p.id,
+                        strikeId: s.id,
                         uri: resolveProofImageUrl(p.uri),
                         taskTitle: s.title,
                         caption: p.caption || s.title,
@@ -911,7 +986,8 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                     }
                   } else if (s.proofPhotoUri) {
                     photos.push({
-                      id: `p-${s.id}`,
+                      id: `legacy-${s.id}`,
+                      strikeId: s.id,
                       uri: resolveProofImageUrl(s.proofPhotoUri),
                       taskTitle: s.title,
                       caption: s.proofPhotoCaption || s.title,
@@ -935,6 +1011,15 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                   );
                 }
 
+                const timelineGalleryItems: ZoomedPhotoItem[] = photos.map((item) => ({
+                  id: item.id,
+                  uri: item.uri,
+                  title: item.taskTitle,
+                  caption: item.caption,
+                  dateStr: new Date(item.timestamp).toLocaleString('vi-VN'),
+                  strikeId: item.strikeId,
+                }));
+
                 return (
                   <div className="photo-timeline-grid">
                     {photos.map((p, idx) => (
@@ -947,6 +1032,10 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
                             title: p.taskTitle,
                             caption: p.caption,
                             dateStr: new Date(p.timestamp).toLocaleString('vi-VN'),
+                            strikeId: p.strikeId,
+                            photoId: p.id,
+                            items: timelineGalleryItems,
+                            activeIndex: idx,
                           })
                         }
                       >
@@ -1044,4 +1133,4 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = ({
       )}
     </>
   );
-};
+});

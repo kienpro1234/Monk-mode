@@ -3,11 +3,13 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BellRing,
   Bot,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Coffee,
   Edit3,
   Home,
   PieChart,
@@ -17,15 +19,22 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import {
   DailyWorkShiftRecord,
   MonkDatabaseSchema,
+  PomoIdleReminderConfig,
   TimeAuditConfig,
   TodoActivityType,
   WorkShiftMode,
 } from '../types/models';
-import { shiftDateStr } from '../services/mountainLaws';
+import {
+  evaluatePomoIdleReminderStatus,
+  getPomoIdleReminderConfig,
+  PomoIdleReminderStatus,
+  shiftDateStr,
+} from '../services/mountainLaws';
 import {
   ACTIVITY_TYPE_META,
   ALL_ACTIVITY_TYPES,
@@ -40,10 +49,13 @@ import {
   TimeAuditRangeMode,
 } from '../services/timeAuditEngine';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { DurationHMInput, formatDurationHM } from '../components/DurationHMInput';
+import { TimeHMInput } from '../components/TimeHMInput';
 import { SuggestedReturnHomeInfo } from '../services/desktopBridge';
+import { analyzeShiftChronotype } from '../services/chronotypeEngine';
 
-type TimeAuditSubTab = 'TODAY_REALTIME' | 'CHARTS' | 'WEEKLY_REVIEW';
+type TimeAuditSubTab = 'TODAY_REALTIME' | 'CHARTS' | 'WEEKLY_REVIEW' | 'CHRONOTYPE';
 
 interface TimeAuditViewProps {
   db: MonkDatabaseSchema;
@@ -65,13 +77,19 @@ interface TimeAuditViewProps {
   onUpdateTimeAuditConfig: (patch: Partial<TimeAuditConfig>) => void;
   onConfirmWorkShift: (record: DailyWorkShiftRecord) => void;
   onClearWorkShift: (dateStr: string) => void;
+  onOpenSleepModal?: () => void;
   onGoToAIScheduleTab: () => void;
   onSelectGoal: (goalId: string) => void;
+  isPomoRunning?: boolean;
+  pomoIdleStatus?: PomoIdleReminderStatus;
+  onOpenPomoReminder?: () => void;
+  onUpdatePomoIdleConfig?: (patch: Partial<PomoIdleReminderConfig>) => void;
+  onSnoozePomoIdle?: (mins: number, untilEndOfShift?: boolean) => void;
 }
 
 const formatMinsHuman = formatDurationHM;
 
-export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
+export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
   db,
   todayStr,
   nowTick,
@@ -86,9 +104,26 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
   onUpdateTimeAuditConfig,
   onConfirmWorkShift,
   onClearWorkShift,
+  onOpenSleepModal,
   onGoToAIScheduleTab,
   onSelectGoal,
+  isPomoRunning,
+  pomoIdleStatus: pomoIdleStatusProp,
+  onOpenPomoReminder,
+  onUpdatePomoIdleConfig,
+  onSnoozePomoIdle,
 }) => {
+  const pomoIdleConfig = useMemo(() => getPomoIdleReminderConfig(db), [db]);
+  const pomoIdleStatus = useMemo(
+    () =>
+      pomoIdleStatusProp ||
+      evaluatePomoIdleReminderStatus({
+        db,
+        nowMs: nowTick,
+        isPomoRunning: Boolean(isPomoRunning || liveActiveSession),
+      }),
+    [pomoIdleStatusProp, db, nowTick, isPomoRunning, liveActiveSession]
+  );
   const [activeSubTab, setActiveSubTab] = useState<TimeAuditSubTab>('TODAY_REALTIME');
   const [rangeMode, setRangeMode] = useState<TimeAuditRangeMode>('WEEK');
   const [anchorDateStr, setAnchorDateStr] = useState<string>(todayStr);
@@ -193,6 +228,9 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
     () => computeWeeklyReviewStats(db, todayStr, nowTick, liveActiveSession),
     [db, todayStr, nowTick, liveActiveSession]
   );
+
+  const chronotype = useMemo(() => analyzeShiftChronotype(db, todayStr, 30), [db, todayStr]);
+  const [chronoInspectShift, setChronoInspectShift] = useState<WorkShiftMode>(activeShiftMode);
 
   const shiftRangeAnchor = (dir: -1 | 1) => {
     if (rangeMode === 'DAY') {
@@ -347,6 +385,22 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
               Khớp lịch: {weeklyStats.overallAdherencePct}%
             </span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'CHRONOTYPE'}
+            className={`laws-subtab-btn ${activeSubTab === 'CHRONOTYPE' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('CHRONOTYPE')}
+          >
+            <div className="laws-subtab-top">
+              <Sparkles size={16} />
+              <span className="laws-subtab-name">4. 🧬 Giờ Vàng Sinh Học</span>
+            </div>
+            <span className="laws-subtab-pill pill-ok">
+              {(activeShiftMode === 'NIGHT' ? chronotype.night : chronotype.day).peakWindowLabel.split(' ')[0]}
+            </span>
+          </button>
         </div>
 
         {/* ============================================================
@@ -430,16 +484,26 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
                             ? `🌙 Ca Đêm (vào ca ${nightShiftStartTime})`
                             : `☀️ Ca Ngày (vào ca ${dayShiftStartTime})`}
                         </span>
-                        <span className="time-window-pill">
+                        <button
+                          type="button"
+                          className="time-window-pill sleep-clickable-pill"
+                          onClick={() => onOpenSleepModal?.()}
+                          title="Bấm để chỉnh nhanh thời gian ngủ (không cần vào Lịch AI)"
+                        >
                           🛏️ Giờ ngủ:{' '}
                           {bb.sleepSource === 'AI_SCHEDULE'
                             ? `Từ Lịch AI (${formatMinsHuman(bb.sleepMins)}${
                                 bb.sleepWindowLabel ? ` • ${bb.sleepWindowLabel}` : ''
                               })`
                             : bb.sleepSource === 'OVERRIDE'
-                            ? `Tự chỉnh hôm nay (${formatMinsHuman(bb.sleepMins)})`
-                            : `Mặc định (${formatMinsHuman(bb.sleepMins)})`}
-                        </span>
+                            ? `Tự chỉnh hôm nay (${formatMinsHuman(bb.sleepMins)}${
+                                bb.sleepWindowLabel && !bb.sleepWindowLabel.includes('tự chỉnh')
+                                  ? ` • ${bb.sleepWindowLabel}`
+                                  : ''
+                              })`
+                            : `Mặc định (${formatMinsHuman(bb.sleepMins)})`}{' '}
+                          ✏️
+                        </button>
                       </div>
                       <h3 style={{ fontSize: 16.5, color: '#F6F4EE', margin: '6px 0 2px' }}>
                         {bb.hasConfirmedWorkShift
@@ -453,6 +517,16 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
                     </div>
 
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {onOpenSleepModal && (
+                        <button
+                          type="button"
+                          className="zen-btn zen-btn-outline"
+                          style={{ fontSize: 12, padding: '5px 10px', borderColor: '#b39ddb', color: '#e1bee7' }}
+                          onClick={onOpenSleepModal}
+                        >
+                          🛏️ Chỉnh Giờ Ngủ ({formatMinsHuman(bb.sleepMins)})
+                        </button>
+                      )}
                       {bb.hasConfirmedWorkShift && (
                         <>
                           <button
@@ -572,23 +646,19 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
                             {manualWorkInputMode === 'CLOCK_RANGE' ? (
                               <>
                                 <div>
-                                  <label className="zen-label">Giờ bắt đầu đi làm</label>
-                                  <input
-                                    type="time"
-                                    className="zen-input"
-                                    style={{ width: '100%' }}
+                                  <label className="zen-label">Giờ bắt đầu đi làm (24h)</label>
+                                  <TimeHMInput
                                     value={workStartDraft}
-                                    onChange={(e) => setWorkStartDraft(e.target.value)}
+                                    onChange={setWorkStartDraft}
+                                    ariaLabel="Giờ bắt đầu đi làm"
                                   />
                                 </div>
                                 <div>
-                                  <label className="zen-label">Giờ đi làm về tới nhà</label>
-                                  <input
-                                    type="time"
-                                    className="zen-input"
-                                    style={{ width: '100%' }}
+                                  <label className="zen-label">Giờ đi làm về tới nhà (24h)</label>
+                                  <TimeHMInput
                                     value={workEndDraft}
-                                    onChange={(e) => setWorkEndDraft(e.target.value)}
+                                    onChange={setWorkEndDraft}
+                                    ariaLabel="Giờ đi làm về tới nhà"
                                   />
                                 </div>
                               </>
@@ -660,6 +730,115 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {/* Post-Work Anti-Idle Pomodoro Guard Strip */}
+                  {bb.hasConfirmedWorkShift && (
+                    <div
+                      className={`pomo-reminder-live-strip ${
+                        pomoIdleStatus.activeMonitoring &&
+                        pomoIdleStatus.idleMins >= Math.round(pomoIdleStatus.intervalMins * 0.7)
+                          ? 'is-urgent'
+                          : pomoIdleStatus.suppressReason === 'POMO_RUNNING'
+                          ? 'is-running'
+                          : ''
+                      }`}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <BellRing
+                          size={15}
+                          color={
+                            pomoIdleStatus.suppressReason === 'POMO_RUNNING'
+                              ? '#66bb6a'
+                              : '#f5b864'
+                          }
+                        />
+                        <span style={{ fontSize: 12.5, color: '#e6e0d2' }}>
+                          <strong>Nhắc Vào Pomodoro Sau Tan Ca:</strong>{' '}
+                          {!pomoIdleConfig.enabled ? (
+                            <span style={{ color: '#9e9788' }}>Đang tắt</span>
+                          ) : pomoIdleStatus.suppressReason === 'POMO_RUNNING' ? (
+                            <span style={{ color: '#81c784', fontWeight: 700 }}>
+                              ✓ Đang chạy Pomodoro — hệ thống đang tính thời gian hiệu quả!
+                            </span>
+                          ) : pomoIdleStatus.suppressReason === 'SNOOZED' ? (
+                            <span style={{ color: '#f0c878' }}>
+                              ☕ Đang hoãn nhắc (tự nhắc lại sau {pomoIdleStatus.minsUntilNextReminder}p)
+                            </span>
+                          ) : pomoIdleStatus.suppressReason === 'SLEEP_OR_PREP' ? (
+                            <span style={{ color: '#ce93d8' }}>
+                              🌙 Đang trong khung Ngủ / Chuẩn bị (tự tạm im lặng)
+                            </span>
+                          ) : pomoIdleStatus.suppressReason === 'ON_BREAK' ? (
+                            <span style={{ color: '#81d4fa' }}>
+                              ☕ Đang trong giờ nghỉ giải lao Pomodoro
+                            </span>
+                          ) : (
+                            <span>
+                              Chưa bấm đồng hồ:{' '}
+                              <strong
+                                style={{
+                                  color:
+                                    pomoIdleStatus.idleMins >= pomoIdleStatus.intervalMins
+                                      ? '#ff8a80'
+                                      : '#f5b864',
+                                }}
+                              >
+                                {pomoIdleStatus.idleMins}p
+                              </strong>{' '}
+                              / chu kỳ nhắc <strong>{pomoIdleStatus.intervalMins}p</strong>
+                            </span>
+                          )}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        {onUpdatePomoIdleConfig && (
+                          <select
+                            className="zen-input"
+                            style={{ padding: '4px 8px', fontSize: 12, width: 'auto' }}
+                            value={pomoIdleConfig.enabled ? pomoIdleConfig.intervalMins : 0}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (val === 0) {
+                                onUpdatePomoIdleConfig({ enabled: false });
+                              } else {
+                                onUpdatePomoIdleConfig({ enabled: true, intervalMins: val });
+                              }
+                            }}
+                            title="Chọn chu kỳ tự động nhắc khi quên bấm Pomodoro"
+                          >
+                            <option value={10}>Nhắc mỗi 10p</option>
+                            <option value={15}>Nhắc mỗi 15p</option>
+                            <option value={20}>Nhắc mỗi 20p</option>
+                            <option value={30}>Nhắc mỗi 30p</option>
+                            <option value={45}>Nhắc mỗi 45p</option>
+                            <option value={0}>Tắt nhắc</option>
+                          </select>
+                        )}
+                        {onOpenPomoReminder && (
+                          <button
+                            type="button"
+                            className="zen-btn zen-btn-seal"
+                            style={{ fontSize: 12, padding: '5px 10px' }}
+                            onClick={onOpenPomoReminder}
+                          >
+                            <Zap size={13} /> Vào Pomodoro / Ghi bù ngay
+                          </button>
+                        )}
+                        {onSnoozePomoIdle && pomoIdleConfig.enabled && (
+                          <button
+                            type="button"
+                            className="zen-btn zen-btn-ghost"
+                            style={{ fontSize: 12, padding: '5px 9px' }}
+                            onClick={() => onSnoozePomoIdle(30)}
+                            title="Tạm hoãn nhắc Pomodoro 30 phút (ví dụ đang ăn cơm / tắm rửa)"
+                          >
+                            <Coffee size={13} /> Hoãn 30p
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -1116,10 +1295,10 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="zen-label">Nội dung đã làm *</label>
-                  <input
-                    type="text"
-                    className="zen-input"
+                  <label className="zen-label">Nội dung đã làm * (Enter xuống dòng)</label>
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={5}
                     style={{ width: '100%' }}
                     placeholder="VD: Chơi game giải trí 1h 20p, Đọc sách, Tập thể dục..."
                     value={manualTitle}
@@ -1631,7 +1810,171 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* ============================================================
+            SUB-TAB 4: SHIFT-WORKER BIOLOGICAL CHRONOTYPE INTELLIGENCE
+           ============================================================ */}
+        {activeSubTab === 'CHRONOTYPE' && (() => {
+          const profile = chronoInspectShift === 'NIGHT' ? chronotype.night : chronotype.day;
+          const maxHourlyAvg = Math.max(
+            15,
+            ...profile.hourlyBins.map((b) => b.avgMinsPerActiveDay)
+          );
+          return (
+            <div className="laws-tabpanel page-fade-in">
+              <div className="chrono-hero-card">
+                <div className="section-header-row" style={{ marginBottom: 12 }}>
+                  <div>
+                    <span className="zen-tag-red">
+                      SHIFT-WORKER CHRONOTYPE INTELLIGENCE (PHÂN TÍCH 30 NGÀY)
+                    </span>
+                    <h3 style={{ fontSize: 19, color: '#F6F4EE', margin: '6px 0 4px' }}>
+                      🧬 Bản Đồ Giờ Vàng Sinh Học —{' '}
+                      {chronoInspectShift === 'NIGHT' ? '🌙 Ca Đêm' : '☀️ Ca Ngày'}
+                    </h3>
+                    <p className="zen-muted-text" style={{ fontSize: 12.5 }}>
+                      Tổng hợp từ {profile.sampleDaysCount} ngày thực tế có dữ liệu Pomodoro &amp;
+                      chấm công trong 30 ngày gần đây ({formatMinsHuman(profile.totalProductiveMins)}{' '}
+                      tập trung cao).
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`pomo-preset-btn ${chronoInspectShift === 'DAY' ? 'active' : ''}`}
+                      onClick={() => setChronoInspectShift('DAY')}
+                    >
+                      ☀️ Ca Ngày ({chronotype.day.sampleDaysCount}d)
+                    </button>
+                    <button
+                      type="button"
+                      className={`pomo-preset-btn ${chronoInspectShift === 'NIGHT' ? 'active' : ''}`}
+                      onClick={() => setChronoInspectShift('NIGHT')}
+                    >
+                      🌙 Ca Đêm ({chronotype.night.sampleDaysCount}d)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="chrono-kpi-grid">
+                  <div className="chrono-kpi-pill gold">
+                    <span>🏆 Khung Giờ Vàng Tập Trung</span>
+                    <strong>{profile.peakWindowLabel}</strong>
+                  </div>
+                  <div className="chrono-kpi-pill muted">
+                    <span>🔋 Khung Năng Lượng Thấp</span>
+                    <strong>{profile.lowEnergyWindowLabel}</strong>
+                  </div>
+                  <div className="chrono-kpi-pill jade">
+                    <span>🛏️ Hiệu suất khi ngủ ≥ 7h</span>
+                    <strong>
+                      {profile.sleepComparison.goodSleep.daysCount > 0
+                        ? `${profile.sleepComparison.goodSleep.avgUtilizationPct}% (${profile.sleepComparison.goodSleep.daysCount} ngày)`
+                        : 'Chưa đủ mẫu ≥7h'}
+                    </strong>
+                  </div>
+                  <div className="chrono-kpi-pill danger">
+                    <span>⚠️ Hiệu suất khi ngủ &lt; 6h</span>
+                    <strong>
+                      {profile.sleepComparison.shortSleep.daysCount > 0
+                        ? `${profile.sleepComparison.shortSleep.avgUtilizationPct}% (${profile.sleepComparison.shortSleep.daysCount} ngày)`
+                        : 'Chưa ghi nhận <6h'}
+                    </strong>
+                  </div>
+                </div>
+
+                <ul className="time-audit-insights-list" style={{ marginTop: 12 }}>
+                  {profile.insights.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* 24h Biological Focus Curve */}
+              <div className="time-audit-panel-card" style={{ marginTop: 14 }}>
+                <div className="section-header-row" style={{ marginBottom: 10 }}>
+                  <h4 className="zen-subcard-title" style={{ margin: 0 }}>
+                    📈 Đường Cong Năng Suất 24 Giờ ({chronoInspectShift === 'NIGHT' ? 'Ca Đêm' : 'Ca Ngày'})
+                  </h4>
+                  <span style={{ fontSize: 11.5, color: '#f0c878' }}>
+                    Cột màu vàng = Giờ Vàng Sinh Học ({profile.peakWindowLabel})
+                  </span>
+                </div>
+
+                <div className="chrono-24h-chart">
+                  {profile.hourlyBins.map((bin) => {
+                    const hPct = Math.round((bin.avgMinsPerActiveDay / maxHourlyAvg) * 100);
+                    return (
+                      <div
+                        key={bin.hour}
+                        className="chrono-bar-col"
+                        title={`${bin.label}: TB ${bin.avgMinsPerActiveDay}p/ngày (tổng ${formatMinsHuman(bin.totalMins)})`}
+                      >
+                        <div className="chrono-bar-track">
+                          <div
+                            className={`chrono-bar-fill ${bin.isPeakHour ? 'is-peak' : ''}`}
+                            style={{ height: `${Math.max(4, hPct)}%` }}
+                          />
+                        </div>
+                        <span className={`chrono-bar-lbl ${bin.isPeakHour ? 'is-peak' : ''}`}>
+                          {bin.hour}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Mountain Cognitive Load Allocation + Feed into AI Schedule */}
+              <div className="time-audit-panel-card" style={{ marginTop: 14 }}>
+                <div className="section-header-row" style={{ marginBottom: 10 }}>
+                  <div>
+                    <h4 className="zen-subcard-title" style={{ margin: 0 }}>
+                      ⛰️ Phân Tầng Độ Nặng Não Của Từng Đỉnh Núi
+                    </h4>
+                    <div className="zen-muted-text" style={{ fontSize: 12 }}>
+                      Thuật toán Lịch AI (cả Nội bộ lẫn Gemini/OpenRouter) tự động dùng bản đồ này để xếp việc nặng não vào đúng Giờ Vàng của bạn.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="zen-btn zen-btn-seal"
+                    style={{ fontSize: 12.5 }}
+                    onClick={onGoToAIScheduleTab}
+                  >
+                    <Sparkles size={14} /> Mở Lịch AI Tạo Lại Theo Giờ Vàng &rarr;
+                  </button>
+                </div>
+
+                {chronotype.mountainClassifications.length === 0 ? (
+                  <p className="zen-muted-text">Chưa có Đỉnh Núi nào đang hoạt động.</p>
+                ) : (
+                  <div className="chrono-mountains-list">
+                    {chronotype.mountainClassifications.map((mc) => (
+                      <div key={mc.goalId} className="chrono-mountain-row">
+                        <div style={{ flex: 1, minWidth: 200 }}>
+                          <strong style={{ color: '#F6F4EE', fontSize: 13.5 }}>{mc.title}</strong>
+                          <div style={{ fontSize: 12, color: '#B8B4A9', marginTop: 2 }}>
+                            Gợi ý: <span style={{ color: '#f0c878' }}>{mc.recommendedSlotAdvice}</span>
+                          </div>
+                        </div>
+                        <span
+                          className={`status-pill-tag ${
+                            mc.load === 'HEAVY_COGNITIVE' ? 'pending' : 'done'
+                          }`}
+                        >
+                          {mc.loadLabel}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </section>
   );
-};
+});

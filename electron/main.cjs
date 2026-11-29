@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  clipboard,
   ipcMain,
   desktopCapturer,
   globalShortcut,
@@ -21,9 +22,24 @@ let activeWhitelist = [];
 let processGuardEnabled = false;
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
+const SCREENSHOTS_DIR = path.join(DATA_DIR, 'screenshots');
 const DB_PATH = path.join(DATA_DIR, 'len-nui-db.json');
 const WALLPAPER_BACKUP_META = path.join(DATA_DIR, 'wallpaper-backup.json');
 const ACTIVE_WALLPAPER_PATH = path.join(DATA_DIR, 'monk-active-wallpaper.png');
+let isContentProtectionEnabled = false;
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -202,11 +218,20 @@ function createMainWindow() {
     },
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
+  const serverUrl = process.env.LEN_NUI_SERVER_URL || process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173';
   const distIndex = path.join(__dirname, '..', 'dist', 'index.html');
 
-  if (!app.isPackaged && process.env.USE_DIST !== 'true') {
-    mainWindow.loadURL(devServerUrl).catch(() => {
+  // Open external links (Huáyǔ Hub, Vault site URLs, etc.) in user's default browser
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
+  });
+
+  if (process.env.LEN_NUI_SERVER_URL || (!app.isPackaged && process.env.USE_DIST !== 'true')) {
+    mainWindow.loadURL(serverUrl).catch(() => {
       if (fs.existsSync(distIndex)) {
         mainWindow.loadFile(distIndex);
       }
@@ -277,9 +302,66 @@ app.whenReady().then(() => {
   processGuardInterval = setInterval(enforceProcessWhitelist, 5000);
 });
 
+app.on('window-all-closed', () => {
+  app.quit();
+});
+
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (processGuardInterval) clearInterval(processGuardInterval);
+});
+
+// IPC Handlers: Native OS Stream & Screen-Recording Protection (WDA_EXCLUDEFROMCAPTURE)
+ipcMain.handle('os:set-content-protection', async (_event, enabled) => {
+  isContentProtectionEnabled = Boolean(enabled);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.setContentProtection(isContentProtectionEnabled);
+      return { ok: true, enabled: isContentProtectionEnabled };
+    } catch (err) {
+      return { ok: false, enabled: false, error: String(err) };
+    }
+  }
+  return { ok: false, enabled: false };
+});
+
+// IPC Handler: Intentional User Screenshot via internal Chromium compositor
+// Captures the FULL UI cleanly into Clipboard (+ optional PNG file) EVEN WHILE
+// setContentProtection(true) keeps OBS / Discord / Google Meet 100% pitch-black!
+ipcMain.handle('os:capture-safe-screenshot', async (_event, options) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, error: 'Window unavailable' };
+  }
+  try {
+    const img = await mainWindow.webContents.capturePage();
+    clipboard.writeImage(img);
+    let savedPath = null;
+    if (options?.saveToDisk !== false) {
+      ensureDataDir();
+      if (!fs.existsSync(SCREENSHOTS_DIR)) {
+        fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
+      }
+      const now = new Date();
+      const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+        now.getDate()
+      ).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(
+        now.getMinutes()
+      ).padStart(2, '0')}-${String(now.getSeconds()).padStart(2, '0')}`;
+      savedPath = path.join(SCREENSHOTS_DIR, `len-nui-${stamp}.png`);
+      fs.writeFileSync(savedPath, img.toPNG());
+      if (options?.revealInFolder) {
+        shell.showItemInFolder(savedPath);
+      }
+    }
+    return {
+      ok: true,
+      copiedToClipboard: true,
+      filePath: savedPath,
+      protectedDuringCapture: isContentProtectionEnabled,
+    };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
 });
 
 // IPC Handlers: Database Persistence

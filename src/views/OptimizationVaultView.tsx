@@ -16,7 +16,12 @@ import {
   MonkDatabaseSchema,
   OptimizationCategory,
   OptimizationNoteEntity,
+  ZoomedPhotoItem,
+  ZoomedPhotoPayload,
 } from '../types/models';
+import { resolveProofImageUrl } from '../services/desktopBridge';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
+import { MultiImageAttachBar } from '../components/MultiImageAttachBar';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
 
 type OptVaultSubTab = 'VAULT_LIST' | 'EDITOR';
@@ -58,6 +63,7 @@ interface OptimizationVaultViewProps {
   onPlayWoodenFish: (volume?: number) => void;
   onPlayWoodblockStamp: () => void;
   onShowMessage: (title: string, msg: string, type?: 'danger' | 'info' | 'seal') => void;
+  onZoomPhoto?: (photo: ZoomedPhotoPayload) => void;
 }
 
 export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
@@ -67,6 +73,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
   onPlayWoodenFish,
   onPlayWoodblockStamp,
   onShowMessage,
+  onZoomPhoto,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<OptVaultSubTab>('VAULT_LIST');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -75,6 +82,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
   const [goalIdDraft, setGoalIdDraft] = useState<string>('');
   const [timeSavedDraft, setTimeSavedDraft] = useState('');
   const [contentDraft, setContentDraft] = useState('');
+  const [imageUrisDraft, setImageUrisDraft] = useState<string[]>([]);
   const [isPinnedDraft, setIsPinnedDraft] = useState(true);
 
   const [filterCategory, setFilterCategory] = useState<'ALL' | 'PINNED' | OptimizationCategory>('ALL');
@@ -133,6 +141,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
     setGoalIdDraft('');
     setTimeSavedDraft('');
     setContentDraft('');
+    setImageUrisDraft([]);
     setIsPinnedDraft(true);
   };
 
@@ -140,6 +149,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
     e.preventDefault();
     if (!titleDraft.trim() || !contentDraft.trim()) return;
     const now = Date.now();
+    const cleanImages = imageUrisDraft.filter(Boolean);
 
     if (editingNoteId) {
       onPlayWoodblockStamp();
@@ -154,6 +164,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
                 category: categoryDraft,
                 goalId: goalIdDraft || undefined,
                 timeSavedHint: timeSavedDraft.trim() || undefined,
+                imageUris: cleanImages.length > 0 ? cleanImages : undefined,
                 isPinned: isPinnedDraft,
                 updatedAt: now,
               }
@@ -177,6 +188,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
       category: categoryDraft,
       goalId: goalIdDraft || undefined,
       timeSavedHint: timeSavedDraft.trim() || undefined,
+      imageUris: cleanImages.length > 0 ? cleanImages : undefined,
       isPinned: isPinnedDraft,
       appliedCount: 0,
       createdAt: now,
@@ -204,6 +216,7 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
     setGoalIdDraft(note.goalId || '');
     setTimeSavedDraft(note.timeSavedHint || '');
     setContentDraft(note.content);
+    setImageUrisDraft(note.imageUris ? [...note.imageUris] : []);
     setIsPinnedDraft(Boolean(note.isPinned));
     setActiveSubTab('EDITOR');
   };
@@ -357,11 +370,11 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
 
               <div>
                 <label className="zen-label">Tiêu đề ý tưởng / mẹo tối ưu *</label>
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={5}
                   style={{ width: '100%' }}
-                  placeholder="VD: Vừa chạy bộ / tập tạ vừa nghe Podcast tiếng Trung & note từ giữa hiệp..."
+                  placeholder="VD: Vừa chạy bộ / tập tạ vừa nghe Podcast tiếng Trung & note từ giữa hiệp (Enter xuống dòng)..."
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
                   required
@@ -405,9 +418,9 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
 
               <div>
                 <label className="zen-label">Lợi ích / Thời gian tiết kiệm (tùy chọn)</label>
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={4}
                   style={{ width: '100%' }}
                   placeholder="VD: Tiết kiệm 45 phút/ngày, nhớ từ vựng gấp 2 lần..."
                   value={timeSavedDraft}
@@ -427,6 +440,15 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
                   required
                 />
               </div>
+
+              <MultiImageAttachBar
+                imageUris={imageUrisDraft}
+                onChange={setImageUrisDraft}
+                uploadPrefix="opt"
+                label="Đính kèm nhiều ảnh minh họa"
+                onZoomPhoto={onZoomPhoto}
+                zoomTitle={titleDraft.trim() || 'Ảnh minh họa Bí Kíp'}
+              />
 
               <label className="settings-toggle-row" style={{ padding: '8px 12px' }}>
                 <input
@@ -583,6 +605,47 @@ export const OptimizationVaultView: React.FC<OptimizationVaultViewProps> = ({
 
                         <h4 className="opt-note-title">{note.title}</h4>
                         <p className="opt-note-content">{note.content}</p>
+
+                        {note.imageUris && note.imageUris.length > 0 && (
+                          <div className="saved-note-images-strip">
+                            {note.imageUris.map((rawUri, imgIdx) => {
+                              const resolved = resolveProofImageUrl(rawUri);
+                              const gallery: ZoomedPhotoItem[] = (note.imageUris || []).map(
+                                (u, gi) => ({
+                                  id: `${note.id}-img-${gi}`,
+                                  uri: resolveProofImageUrl(u),
+                                  title: note.title,
+                                  caption: `Ảnh minh họa ${gi + 1}/${note.imageUris!.length}`,
+                                  dateStr: new Date(
+                                    note.updatedAt || note.createdAt
+                                  ).toLocaleDateString('vi-VN'),
+                                })
+                              );
+                              return (
+                                <button
+                                  key={`${note.id}-img-${imgIdx}`}
+                                  type="button"
+                                  className="saved-note-img-tile"
+                                  onClick={() =>
+                                    onZoomPhoto?.({
+                                      uri: resolved,
+                                      title: note.title,
+                                      caption: `Ảnh minh họa ${imgIdx + 1}/${note.imageUris!.length}`,
+                                      dateStr: new Date(
+                                        note.updatedAt || note.createdAt
+                                      ).toLocaleDateString('vi-VN'),
+                                      items: gallery,
+                                      activeIndex: imgIdx,
+                                    })
+                                  }
+                                  title={`Xem ảnh ${imgIdx + 1}/${note.imageUris!.length}`}
+                                >
+                                  <img src={resolved} alt={`${note.title} #${imgIdx + 1}`} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         <div className="opt-note-footer">
                           <span className="zen-muted-text" style={{ fontSize: 11.5 }}>

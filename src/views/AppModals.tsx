@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Gavel,
   Plus,
   Scale,
@@ -16,9 +18,11 @@ import {
   DailyStrikeTodoEntity,
   MonkDatabaseSchema,
   MountainMilestoneItem,
-  ProofAnalysisResult,
   SacredScrollEntity,
   TodoActivityType,
+  ViolationRootCause,
+  ZoomedPhotoItem,
+  ZoomedPhotoPayload,
 } from '../types/models';
 import { ACTIVITY_TYPE_META, ALL_ACTIVITY_TYPES } from '../services/timeAuditEngine';
 import { resolveProofImageUrl } from '../services/desktopBridge';
@@ -28,8 +32,11 @@ import {
   LawFinding,
   VIOLATION_TYPE_LABELS,
 } from '../services/mountainLaws';
-import { LiveProofModal } from '../components/LiveProofModal';
+import { ConfirmedProofBatchItem, LiveProofModal } from '../components/LiveProofModal';
+import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { SacredScrollBookViewer } from '../components/SacredScrollBookViewer';
+import { ZoomableImageStage } from '../components/ZoomableImageStage';
+import { ViolationLedgerList } from '../components/ViolationLedgerList';
 
 interface AppModalsProps {
   db: MonkDatabaseSchema;
@@ -72,14 +79,19 @@ interface AppModalsProps {
   onCloseViolationModal: () => void;
   onGoToLawsTab: () => void;
   onRunLawEvaluationTodayNow: () => void;
+  onUpdateViolationPostMortem?: (
+    violationId: string,
+    rootCause: ViolationRootCause,
+    postMortemNote?: string
+  ) => void;
 
-  // Live Proof modal
+  // Live Proof modal (multi-image batch)
   proofModalTarget: {
     strikeId: string;
     title: string;
     markCompleteAfterProof: boolean;
   } | null;
-  onConfirmProof: (stampedDataUrl: string, analysis: ProofAnalysisResult, caption: string) => void;
+  onConfirmProofBatch: (items: ConfirmedProofBatchItem[]) => void;
   onCancelProof: () => void;
 
   // Sacred Scroll modal
@@ -89,14 +101,10 @@ interface AppModalsProps {
   onCloseScrollViewer: () => void;
   onExportedScrollPdf: (scrollId: string, pdfPath: string) => void;
 
-  // Zoomed photo lightbox
-  zoomedHistoryPhoto: {
-    uri: string;
-    title: string;
-    caption: string;
-    dateStr: string;
-  } | null;
+  // Zoomed photo gallery lightbox
+  zoomedHistoryPhoto: ZoomedPhotoPayload | null;
   onCloseZoomedPhoto: () => void;
+  onDeleteStrikeProofPhoto?: (strikeId: string, photoId?: string, uri?: string) => void;
 
   // Edit / Delete Strike quota modals
   strikeBeingEdited: DailyStrikeTodoEntity | null;
@@ -119,7 +127,7 @@ interface AppModalsProps {
   onCloseQuotaExhaustedModal: () => void;
 }
 
-export const AppModals: React.FC<AppModalsProps> = ({
+export const AppModals: React.FC<AppModalsProps> = React.memo(({
   db,
   todayStr,
   timeLeftTodayLabel,
@@ -154,8 +162,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onCloseViolationModal,
   onGoToLawsTab,
   onRunLawEvaluationTodayNow,
+  onUpdateViolationPostMortem,
   proofModalTarget,
-  onConfirmProof,
+  onConfirmProofBatch,
   onCancelProof,
   viewingScroll,
   ceremonyScroll,
@@ -164,6 +173,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
   onExportedScrollPdf,
   zoomedHistoryPhoto,
   onCloseZoomedPhoto,
+  onDeleteStrikeProofPhoto,
   strikeBeingEdited,
   editStrikeTitle,
   editStrikePomo,
@@ -181,6 +191,67 @@ export const AppModals: React.FC<AppModalsProps> = ({
   showQuotaExhaustedModal,
   onCloseQuotaExhaustedModal,
 }) => {
+  // Multi-photo Gallery Lightbox state
+  const [galleryItems, setGalleryItems] = useState<ZoomedPhotoItem[]>([]);
+  const [activePhotoIdx, setActivePhotoIdx] = useState<number>(0);
+
+  useEffect(() => {
+    if (!zoomedHistoryPhoto) {
+      setGalleryItems([]);
+      setActivePhotoIdx(0);
+      return;
+    }
+    const items: ZoomedPhotoItem[] =
+      zoomedHistoryPhoto.items && zoomedHistoryPhoto.items.length > 0
+        ? zoomedHistoryPhoto.items
+        : [
+            {
+              id: zoomedHistoryPhoto.photoId || 'single',
+              uri: zoomedHistoryPhoto.uri,
+              title: zoomedHistoryPhoto.title,
+              caption: zoomedHistoryPhoto.caption,
+              dateStr: zoomedHistoryPhoto.dateStr,
+              strikeId: zoomedHistoryPhoto.strikeId,
+            },
+          ];
+    setGalleryItems(items);
+    const initialIdx = Math.max(
+      0,
+      Math.min(items.length - 1, zoomedHistoryPhoto.activeIndex ?? 0)
+    );
+    setActivePhotoIdx(initialIdx);
+  }, [zoomedHistoryPhoto]);
+
+  useEffect(() => {
+    if (!zoomedHistoryPhoto || galleryItems.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseZoomedPhoto();
+      } else if (e.key === 'ArrowLeft' && galleryItems.length > 1) {
+        e.preventDefault();
+        setActivePhotoIdx((i) => (i - 1 + galleryItems.length) % galleryItems.length);
+      } else if (e.key === 'ArrowRight' && galleryItems.length > 1) {
+        e.preventDefault();
+        setActivePhotoIdx((i) => (i + 1) % galleryItems.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomedHistoryPhoto, galleryItems.length, onCloseZoomedPhoto]);
+
+  const currentLightboxItem =
+    galleryItems[activePhotoIdx] ||
+    (zoomedHistoryPhoto
+      ? {
+          id: zoomedHistoryPhoto.photoId,
+          uri: zoomedHistoryPhoto.uri,
+          title: zoomedHistoryPhoto.title,
+          caption: zoomedHistoryPhoto.caption,
+          dateStr: zoomedHistoryPhoto.dateStr,
+          strikeId: zoomedHistoryPhoto.strikeId,
+        }
+      : null);
+
   return (
     <>
       {/* MODAL 1: CREATE / EDIT MOUNTAIN (GOAL) */}
@@ -213,14 +284,14 @@ export const AppModals: React.FC<AppModalsProps> = ({
             </div>
 
             <form onSubmit={onSaveGoalModal} className="zen-form-grid">
-              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: 12, alignItems: 'start' }}>
                 <div>
                   <label style={{ fontSize: 12.5, color: '#B8B4A9' }}>
                     Tên Ngọn Núi (Goal cụ thể, VD: Đạt Tiếng Trung HSK 6, Đạt IELTS 7.5...):
                   </label>
-                  <input
-                    type="text"
-                    className="zen-input"
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={4}
                     style={{ width: '100%', marginTop: 4 }}
                     placeholder="VD: Đạt Chứng Chỉ Tiếng Trung HSK 6 (210+ điểm)"
                     value={goalTitleDraft}
@@ -230,9 +301,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 </div>
                 <div>
                   <label style={{ fontSize: 12.5, color: '#B8B4A9' }}>Lĩnh vực / Phân loại:</label>
-                  <input
-                    type="text"
-                    className="zen-input"
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={3}
                     style={{ width: '100%', marginTop: 4 }}
                     placeholder="VD: Ngoại Ngữ, Sự Nghiệp, Kỹ Năng..."
                     value={goalCategoryDraft}
@@ -243,11 +314,11 @@ export const AppModals: React.FC<AppModalsProps> = ({
 
               <div>
                 <label style={{ fontSize: 12.5, color: '#B8B4A9' }}>
-                  Mô tả mục tiêu & Tiêu chí hoàn thành Đỉnh Núi:
+                  Mô tả mục tiêu &amp; Tiêu chí hoàn thành Đỉnh Núi (Enter để xuống dòng):
                 </label>
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={2}
+                  maxRows={6}
                   style={{ width: '100%', marginTop: 4 }}
                   placeholder="Mô tả rõ những gì cần đạt được..."
                   value={goalDescDraft}
@@ -259,9 +330,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 <label style={{ fontSize: 12.5, color: '#A8D8C6', fontWeight: 700 }}>
                   Lời Thề Với Bản Thân Tương Lai (Để không bao giờ nói "Giá như..."):
                 </label>
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={1}
+                  maxRows={5}
                   style={{ width: '100%', marginTop: 4 }}
                   value={goalVowDraft}
                   onChange={(e) => onChangeGoalVow(e.target.value)}
@@ -396,9 +467,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
                         >
                           #{idx + 1}
                         </span>
-                        <input
-                          type="text"
-                          className="zen-input"
+                        <AutoGrowTextarea
+                          minRows={1}
+                          maxRows={4}
                           style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
                           value={m.title}
                           onChange={(e) => {
@@ -423,28 +494,25 @@ export const AppModals: React.FC<AppModalsProps> = ({
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                  <input
-                    type="text"
-                    className="zen-input"
+                <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'flex-start' }}>
+                  <AutoGrowTextarea
+                    minRows={1}
+                    maxRows={4}
                     style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
-                    placeholder="+ Nhập đầu việc mới vào Checklist của Goal..."
+                    placeholder="+ Nhập đầu việc mới vào Checklist của Goal (Enter xuống dòng • Ctrl+Enter thêm nhanh)..."
                     value={newMilestoneText}
                     onChange={(e) => onChangeNewMilestoneText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        if (!newMilestoneText.trim()) return;
-                        onChangeGoalMilestones((prev) => [
-                          ...prev,
-                          {
-                            id: `chk-${Date.now()}`,
-                            title: newMilestoneText.trim(),
-                            isCompleted: false,
-                          },
-                        ]);
-                        onChangeNewMilestoneText('');
-                      }
+                    onCtrlEnter={() => {
+                      if (!newMilestoneText.trim()) return;
+                      onChangeGoalMilestones((prev) => [
+                        ...prev,
+                        {
+                          id: `chk-${Date.now()}`,
+                          title: newMilestoneText.trim(),
+                          isCompleted: false,
+                        },
+                      ]);
+                      onChangeNewMilestoneText('');
                     }}
                   />
                   <button
@@ -602,11 +670,11 @@ export const AppModals: React.FC<AppModalsProps> = ({
               }
             >
               <p>
-                <strong>⚖️ Cơ chế tính xét tự động:</strong> Hệ thống tự động kiểm tra vào cuối mỗi
-                ngày (23:59). Trong ngày nếu <strong>không hoàn thành hết Todo Công Phá</strong> đã đề
-                ra sẽ tính <strong>+1 lần vi phạm</strong>; nếu{' '}
-                <strong>không hoàn thành đủ các thói quen Nghi Thức</strong> cũng tính{' '}
-                <strong>+1 lần vi phạm</strong> (đồng thời đưa chuỗi Streak về 0).
+                <strong>⚖️ Cơ chế tính xét 1 ngày = tối đa 1 vi phạm:</strong> Hệ thống tự động
+                kiểm tra cuối mỗi ngày. Trong cùng 1 ngày, dù mắc <strong>1 lỗi hay nhiều lỗi</strong>{' '}
+                (Công Phá, Nghi Thức, Tự Vấn...) hệ thống chỉ gộp tính{' '}
+                <strong>đúng 1 lần vi phạm</strong> cho ngày đó (đưa chuỗi Streak về 0) và lưu đủ
+                nhật ký từng lỗi đã mắc — bấm vào từng ngày vi phạm bên dưới để xem chi tiết log.
               </p>
               <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
                 <button type="button" className="zen-btn zen-btn-seal" onClick={onGoToLawsTab}>
@@ -641,7 +709,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
                 >
                   {todayLawPreview.length === 0
                     ? '✓ Đã hoàn thành đủ nghĩa vụ hôm nay'
-                    : `Còn ${todayLawPreview.length} điều luật chưa hoàn tất`}
+                    : `Còn ${todayLawPreview.length} lỗi chờ xử lý (gộp 1 vi phạm nếu để qua giờ chốt)`}
                 </span>
               </div>
               {todayLawPreview.length > 0 && (
@@ -657,79 +725,25 @@ export const AppModals: React.FC<AppModalsProps> = ({
             </div>
 
             <h4 style={{ marginBottom: 8, color: '#F6F4EE', fontSize: 15 }}>
-              📋 Lịch Sử Vi Phạm Do Hệ Thống Ghi Nhận ({db.violations.length} bản ghi):
+              📋 Lịch Sử Vi Phạm Theo Ngày ({db.violations.length} lần vi phạm — bấm để xem log lỗi):
             </h4>
-            <div className="violations-log-list" style={{ maxHeight: 300, overflowY: 'auto' }}>
-              {db.violations.length === 0 ? (
-                <div
-                  style={{
-                    padding: 22,
-                    textAlign: 'center',
-                    color: '#A8D8C6',
-                    background: 'rgba(62, 138, 114, 0.1)',
-                    borderRadius: 4,
-                    border: '1px dashed rgba(91, 174, 147, 0.35)',
-                  }}
-                >
-                  ✅ Chưa có bất kỳ vi phạm nào. Hãy tiếp tục hoàn thành đủ Todo Công Phá và Nghi Thức
-                  mỗi ngày!
-                </div>
-              ) : (
-                db.violations.map((v, idx) => (
-                  <div key={v.id} className="violation-log-item-severe">
-                    <div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className="violation-scar-tag">VI PHẠM #{db.violations.length - idx}</span>
-                        <span className="violation-scar-tag" style={{ background: '#8e2424' }}>
-                          {VIOLATION_TYPE_LABELS[v.type] || 'Vi phạm Luật Núi'}
-                        </span>
-                        <strong style={{ color: '#ff8a80' }}>Ngày {v.date}</strong>
-                        {v.goalTitle && (
-                          <span style={{ fontSize: 12, color: '#ffcdd2' }}>
-                            &bull; Đỉnh núi: {v.goalTitle}
-                          </span>
-                        )}
-                      </div>
-                      <p style={{ color: '#F6F4EE', marginTop: 5, fontSize: 13.5 }}>{v.reason}</p>
-                      {v.details && v.details.length > 0 && (
-                        <div className="violation-details-chips-grid" style={{ marginTop: 6 }}>
-                          {v.details.slice(0, 6).map((det, di) => (
-                            <span key={di} className="violation-detail-chip">
-                              {det}
-                            </span>
-                          ))}
-                          {v.details.length > 6 && (
-                            <span className="violation-detail-chip more-tag">
-                              +{v.details.length - 6} mục khác (xem chi tiết tại tab 6. Luật Núi)
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontFamily: 'var(--font-mono)',
-                          color: '#ff8a80',
-                        }}
-                      >
-                        Mất Streak: {v.previousStreak} ngày &rarr; 0
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+            <ViolationLedgerList
+              violations={db.violations}
+              maxHeight={340}
+              defaultExpandFirst={Boolean(lawVerdict && lawVerdict.newViolations.length > 0)}
+              emptyText="✅ Chưa có bất kỳ vi phạm nào. Hãy tiếp tục hoàn thành đủ Todo Công Phá và Nghi Thức mỗi ngày!"
+              onUpdateViolationPostMortem={onUpdateViolationPostMortem}
+            />
           </div>
         </div>
       )}
 
-      {/* MODAL 3: LIVE PROOF OF WORK UPLOAD MODAL */}
+      {/* MODAL 3: LIVE PROOF OF WORK MULTI-IMAGE UPLOAD MODAL */}
       <LiveProofModal
         isOpen={Boolean(proofModalTarget)}
         taskTitle={proofModalTarget?.title || ''}
-        onConfirmProof={onConfirmProof}
+        markCompleteAfterProof={Boolean(proofModalTarget?.markCompleteAfterProof)}
+        onConfirmProofBatch={onConfirmProofBatch}
         onCancel={onCancelProof}
       />
 
@@ -744,45 +758,116 @@ export const AppModals: React.FC<AppModalsProps> = ({
         />
       )}
 
-      {/* MODAL 5: PHOTO ZOOM LIGHTBOX */}
-      {zoomedHistoryPhoto && (
+      {/* MODAL 5: MULTI-PHOTO GALLERY LIGHTBOX (100% ORIGINAL ASPECT RATIO) */}
+      {zoomedHistoryPhoto && currentLightboxItem && (
         <div
           className="zen-modal-backdrop"
           style={{ zIndex: 3500 }}
           onClick={onCloseZoomedPhoto}
         >
           <div
-            className="zen-modal-card"
-            style={{ maxWidth: 940, textAlign: 'center' }}
+            className="zen-modal-card lightbox-modal-card"
+            style={{ maxWidth: 1260, width: '96%', textAlign: 'center' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 12,
-              }}
-            >
-              <div style={{ textAlign: 'left' }}>
-                <span className="zen-tag-red">{zoomedHistoryPhoto.dateStr}</span>
-                <h3 style={{ marginTop: 4 }}>{zoomedHistoryPhoto.title}</h3>
-                <p className="zen-muted-text">“{zoomedHistoryPhoto.caption}”</p>
+            <div className="lightbox-nav-bar">
+              <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="zen-tag-red">{currentLightboxItem.dateStr}</span>
+                  {galleryItems.length > 1 && (
+                    <span className="zen-tag-jade">
+                      Ảnh {activePhotoIdx + 1} / {galleryItems.length}
+                    </span>
+                  )}
+                </div>
+                <h3 style={{ marginTop: 4, marginBottom: 2 }}>{currentLightboxItem.title}</h3>
+                {currentLightboxItem.caption && (
+                  <p className="zen-muted-text" style={{ margin: 0 }}>
+                    “{currentLightboxItem.caption}”
+                  </p>
+                )}
               </div>
-              <button type="button" className="zen-btn zen-btn-outline" onClick={onCloseZoomedPhoto}>
-                <X size={16} /> Đóng
-              </button>
+
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
+                {galleryItems.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="zen-btn zen-btn-outline"
+                      style={{ padding: '6px 10px' }}
+                      onClick={() =>
+                        setActivePhotoIdx((i) => (i - 1 + galleryItems.length) % galleryItems.length)
+                      }
+                      title="Ảnh trước (Phím mũi tên ←)"
+                    >
+                      <ChevronLeft size={16} /> Trước
+                    </button>
+                    <button
+                      type="button"
+                      className="zen-btn zen-btn-outline"
+                      style={{ padding: '6px 10px' }}
+                      onClick={() => setActivePhotoIdx((i) => (i + 1) % galleryItems.length)}
+                      title="Ảnh tiếp theo (Phím mũi tên →)"
+                    >
+                      Sau <ChevronRight size={16} />
+                    </button>
+                  </>
+                )}
+
+                {currentLightboxItem.strikeId && onDeleteStrikeProofPhoto && (
+                  <button
+                    type="button"
+                    className="zen-btn zen-btn-ghost"
+                    style={{ padding: '6px 10px', color: '#ff8a80' }}
+                    onClick={() => {
+                      const targetStrikeId = currentLightboxItem.strikeId!;
+                      const targetPhotoId = currentLightboxItem.id;
+                      const targetUri = currentLightboxItem.uri;
+                      onDeleteStrikeProofPhoto(targetStrikeId, targetPhotoId, targetUri);
+                      const remaining = galleryItems.filter((_, idx) => idx !== activePhotoIdx);
+                      if (remaining.length === 0) {
+                        onCloseZoomedPhoto();
+                      } else {
+                        setGalleryItems(remaining);
+                        setActivePhotoIdx((prev) => Math.min(prev, remaining.length - 1));
+                      }
+                    }}
+                    title="Xóa ảnh bằng chứng này khỏi nhiệm vụ"
+                  >
+                    <Trash2 size={15} /> Xóa ảnh này
+                  </button>
+                )}
+
+                <button type="button" className="zen-btn zen-btn-outline" onClick={onCloseZoomedPhoto}>
+                  <X size={16} /> Đóng
+                </button>
+              </div>
             </div>
-            <img
-              src={resolveProofImageUrl(zoomedHistoryPhoto.uri)}
-              alt={zoomedHistoryPhoto.title}
-              style={{
-                maxWidth: '100%',
-                maxHeight: '72vh',
-                objectFit: 'contain',
-                border: '2px solid #3E8A72',
-              }}
-            />
+
+            <div className="lightbox-stage">
+              <ZoomableImageStage
+                src={resolveProofImageUrl(currentLightboxItem.uri)}
+                alt={currentLightboxItem.title}
+                stageHeight={galleryItems.length > 1 ? '62vh' : '72vh'}
+              />
+            </div>
+
+            {galleryItems.length > 1 && (
+              <div className="lightbox-thumbs-strip">
+                {galleryItems.map((item, idx) => (
+                  <button
+                    key={item.id || `${idx}`}
+                    type="button"
+                    className={`lightbox-thumb-btn ${idx === activePhotoIdx ? 'is-active' : ''}`}
+                    onClick={() => setActivePhotoIdx(idx)}
+                    title={`Ảnh ${idx + 1}/${galleryItems.length}`}
+                  >
+                    <img src={resolveProofImageUrl(item.uri)} alt={`Thumb ${idx + 1}`} />
+                    <span>{idx + 1}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -837,11 +922,12 @@ export const AppModals: React.FC<AppModalsProps> = ({
             >
               <div style={{ marginBottom: 14 }}>
                 <label style={{ display: 'block', fontSize: 13, color: '#B8B4A9', marginBottom: 6 }}>
-                  Tiêu đề nhiệm vụ:
+                  Tiêu đề nhiệm vụ (Enter / Shift+Enter để xuống dòng):
                 </label>
-                <input
-                  type="text"
-                  className="zen-input"
+                <AutoGrowTextarea
+                  minRows={2}
+                  maxRows={6}
+                  style={{ width: '100%' }}
                   value={editStrikeTitle}
                   onChange={(e) => onChangeEditStrikeTitle(e.target.value)}
                   required
@@ -1051,4 +1137,4 @@ export const AppModals: React.FC<AppModalsProps> = ({
       )}
     </>
   );
-};
+});

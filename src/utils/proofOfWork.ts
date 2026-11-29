@@ -1,9 +1,116 @@
 import { ProofAnalysisResult } from '../types/models';
 
 /**
+ * Tính kích thước đích luôn giữ nguyên 100% tỉ lệ gốc (không bao giờ bóp méo hay kéo giãn ảnh).
+ * Chỉ thu nhỏ khi cạnh dài nhất vượt quá maxLongEdge.
+ */
+export function computeAspectPreservingSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  maxLongEdge: number = 1600
+): { width: number; height: number } {
+  const nw = Math.max(0, Math.round(naturalWidth || 0));
+  const nh = Math.max(0, Math.round(naturalHeight || 0));
+  const cap = Math.max(64, Math.round(maxLongEdge || 1600));
+  if (nw <= 0 || nh <= 0) {
+    return { width: cap, height: Math.max(64, Math.round((cap * 9) / 16)) };
+  }
+  const longest = Math.max(nw, nh);
+  const scale = longest > cap ? cap / longest : 1;
+  return {
+    width: Math.max(1, Math.round(nw * scale)),
+    height: Math.max(1, Math.round(nh * scale)),
+  };
+}
+
+/**
+ * Vẽ ảnh nền phủ kín khung cố định (VD: hình nền 1920x1080) theo kiểu cover (cắt đều 2 bên thay vì kéo méo).
+ */
+export function drawImageCoverPreserveAspect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number
+): void {
+  const nw = img.naturalWidth || img.width || targetW;
+  const nh = img.naturalHeight || img.height || targetH;
+  const imgRatio = nw / Math.max(1, nh);
+  const targetRatio = targetW / Math.max(1, targetH);
+  let sx = 0;
+  let sy = 0;
+  let sw = nw;
+  let sh = nh;
+  if (imgRatio > targetRatio) {
+    sw = nh * targetRatio;
+    sx = (nw - sw) / 2;
+  } else if (imgRatio < targetRatio) {
+    sh = nw / targetRatio;
+    sy = (nh - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+}
+
+/**
+ * Đọc & nén ảnh (File/Blob hoặc dataUrl) đảm bảo giữ nguyên 100% tỉ lệ gốc, sắc nét và gọn dung lượng.
+ */
+export async function compressImagePreservingAspect(
+  input: string | Blob,
+  opts?: { maxLongEdge?: number; quality?: number }
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const maxLongEdge = opts?.maxLongEdge ?? 1600;
+  const quality = opts?.quality ?? 0.88;
+
+  const rawDataUrl =
+    typeof input === 'string'
+      ? input
+      : await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Không thể đọc dữ liệu ảnh.'));
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.readAsDataURL(input);
+        });
+
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return { dataUrl: rawDataUrl, width: 0, height: 0 };
+  }
+
+  return await new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const nw = img.naturalWidth || img.width;
+        const nh = img.naturalHeight || img.height;
+        const { width, height } = computeAspectPreservingSize(nw, nh, maxLongEdge);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ dataUrl: rawDataUrl, width: nw, height: nh });
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve({
+          dataUrl: canvas.toDataURL('image/jpeg', quality),
+          width,
+          height,
+        });
+      } catch {
+        resolve({ dataUrl: rawDataUrl, width: 0, height: 0 });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl: rawDataUrl, width: 0, height: 0 });
+    img.src = rawDataUrl;
+  });
+}
+
+/**
  * OpenCV/Bitmap-inspired Proof of Work Image Inspector (Section 3.3)
  * Checks brightness, Laplacian edge sharpness, and Shannon histogram entropy
- * to prevent black images, covered webcams, or blank/solid-color captures.
+ * using aspect-ratio-preserving downscale (never stretches portrait/square images).
  */
 export async function inspectImageProof(
   dataUrl: string,
@@ -13,8 +120,13 @@ export async function inspectImageProof(
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const w = 320;
-      const h = 180;
+      const scaled = computeAspectPreservingSize(
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        320
+      );
+      const w = Math.max(32, scaled.width);
+      const h = Math.max(32, scaled.height);
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
@@ -150,7 +262,8 @@ export async function inspectImageProof(
 }
 
 /**
- * Stamps a red woodblock verification seal onto the proof photo
+ * Đóng dấu xác thực & mốc thời gian lên ảnh bằng chứng mà TUYỆT ĐỐI GIỮ NGUYÊN 100% TỈ LỆ GỐC.
+ * Thanh chú thích được gắn gọn ngay phía dưới ảnh (không đè che nội dung ảnh và không kéo méo tỉ lệ).
  */
 export async function stampProofPhoto(
   dataUrl: string,
@@ -160,53 +273,81 @@ export async function stampProofPhoto(
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
+      const nw = img.naturalWidth || img.width || 960;
+      const nh = img.naturalHeight || img.height || 540;
+      const { width: outW, height: outH } = computeAspectPreservingSize(nw, nh, 1600);
+
+      // Proportional verification footer strip appended BELOW the image so original aspect ratio is 100% intact
+      const scaleFactor = Math.max(0.65, Math.min(1.25, outW / 960));
+      const footerH = Math.round(64 * scaleFactor);
+      const sealSize = Math.round(52 * scaleFactor);
+      const padX = Math.round(16 * scaleFactor);
+
       const canvas = document.createElement('canvas');
-      canvas.width = 960;
-      canvas.height = 540;
+      canvas.width = outW;
+      canvas.height = outH + footerH;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         resolve(dataUrl);
         return;
       }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-      // Dark bottom strip
-      ctx.fillStyle = 'rgba(18, 19, 20, 0.82)';
-      ctx.fillRect(0, canvas.height - 64, canvas.width, 64);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, outW, outH);
 
+      // Dark bottom verification footer (appended below photo)
+      ctx.fillStyle = '#121516';
+      ctx.fillRect(0, outH, outW, footerH);
+      ctx.fillStyle = '#3E8A72';
+      ctx.fillRect(0, outH, outW, Math.max(2, Math.round(2 * scaleFactor)));
+
+      const maxTextWidth = Math.max(120, outW - padX * 3 - sealSize);
+      const titleFontPx = Math.max(11, Math.round(15 * scaleFactor));
+      const metaFontPx = Math.max(10, Math.round(12 * scaleFactor));
+
+      const firstLineTitle = (taskTitle || 'Nhiệm vụ Công Phá').split('\n')[0].trim();
       ctx.fillStyle = '#F6F4EE';
-      ctx.font = 'bold 16px "Noto Serif", serif';
-      ctx.fillText(`BẰNG CHỨNG XÁC THỰC (PoW): ${taskTitle.slice(0, 52)}`, 20, canvas.height - 36);
+      ctx.font = `bold ${titleFontPx}px "Noto Serif", serif`;
+      let headerText = `PoW: ${firstLineTitle}`;
+      while (headerText.length > 10 && ctx.measureText(headerText).width > maxTextWidth) {
+        headerText = `${headerText.slice(0, -2)}…`;
+      }
+      ctx.fillText(headerText, padX, outH + Math.round(footerH * 0.44));
 
-      ctx.fillStyle = '#B8B4A9';
-      ctx.font = '13px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#A8B5AF';
+      ctx.font = `${metaFontPx}px "JetBrains Mono", monospace`;
       const timeStr = new Date(analysis.capturedAt).toLocaleString('vi-VN');
-      ctx.fillText(
-        `Nguồn: ${analysis.source} | Độ sáng: ${analysis.brightness} | Độ nét: ${analysis.sharpness} | Entropy: ${analysis.entropy} | ${timeStr}`,
-        20,
-        canvas.height - 14
-      );
+      let metaText = `${analysis.source} • ${timeStr} • ${nw}×${nh}`;
+      while (metaText.length > 10 && ctx.measureText(metaText).width > maxTextWidth) {
+        metaText = `${metaText.slice(0, -2)}…`;
+      }
+      ctx.fillText(metaText, padX, outH + Math.round(footerH * 0.8));
 
-      // Red Cinnabar Woodblock Seal in bottom-right
+      // Proportional Woodblock Seal inside the right side of the footer strip
+      const sealX = outW - padX - sealSize;
+      const sealY = outH + Math.round((footerH - sealSize) / 2);
       ctx.save();
-      ctx.translate(canvas.width - 110, canvas.height - 105);
-      ctx.rotate(-0.12);
-      ctx.strokeStyle = '#2F6B57';
-      ctx.lineWidth = 4;
-      ctx.fillStyle = 'rgba(62, 138, 114, 0.16)';
-      ctx.fillRect(0, 0, 88, 88);
-      ctx.strokeRect(0, 0, 88, 88);
-      ctx.strokeRect(5, 5, 78, 78);
+      ctx.translate(sealX + sealSize / 2, sealY + sealSize / 2);
+      ctx.rotate(-0.08);
+      const half = sealSize / 2;
+      ctx.strokeStyle = '#5BAE93';
+      ctx.lineWidth = Math.max(1.5, Math.round(2.5 * scaleFactor));
+      ctx.fillStyle = 'rgba(62, 138, 114, 0.18)';
+      ctx.fillRect(-half, -half, sealSize, sealSize);
+      ctx.strokeRect(-half, -half, sealSize, sealSize);
 
-      ctx.fillStyle = '#2F6B57';
-      ctx.font = 'bold 14px "Noto Serif", serif';
+      ctx.fillStyle = '#A8D8C6';
+      const sealFontPx = Math.max(8, Math.round(10 * scaleFactor));
+      ctx.font = `bold ${sealFontPx}px "Noto Serif", serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('LÊN NÚI', 44, 28);
-      ctx.fillText('NGHIỆM', 44, 50);
-      ctx.fillText('THU ẤN', 44, 72);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LÊN NÚI', 0, -sealSize * 0.22);
+      ctx.fillText('NGHIỆM', 0, sealSize * 0.04);
+      ctx.fillText('THU ẤN', 0, sealSize * 0.3);
       ctx.restore();
 
-      resolve(canvas.toDataURL('image/jpeg', 0.88));
+      resolve(canvas.toDataURL('image/jpeg', 0.9));
     };
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
@@ -349,7 +490,7 @@ export async function renderMonkDesktopWallpaper(params: {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      ctx.drawImage(img, 0, 0, width, height);
+      drawImageCoverPreserveAspect(ctx, img, width, height);
       resolve();
     };
     img.onerror = () => {

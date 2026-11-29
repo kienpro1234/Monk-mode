@@ -1,5 +1,7 @@
 import { MonkDatabaseSchema } from '../types/models';
 import { createDefaultOptimizationNotes, createInitialDatabase } from './defaultData';
+import { normalizeFinanceHubData } from './financeEngine';
+import { normalizeNotesHubData } from './notesEngine';
 
 export interface RunningOSApp {
   Id: number;
@@ -42,6 +44,41 @@ export interface DaemonStatusInfo {
   processGuardActive?: boolean;
 }
 
+export type DesktopWidgetCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+
+export interface DesktopPomoWidgetStatePayload {
+  visible: boolean;
+  updatedAtMs?: number;
+  mode?: 'POMODORO' | 'FLOWTIME';
+  running?: boolean;
+  isOvertime?: boolean;
+  isBreak?: boolean;
+  isSideQuest?: boolean;
+  strikeTitle?: string;
+  pomoSecondsLeft?: number;
+  pomoTotalSeconds?: number;
+  overtimeSeconds?: number;
+  flowElapsedSeconds?: number;
+  pomoSelectedMins?: number;
+  allowFlowOvertime?: boolean;
+  corner?: DesktopWidgetCorner;
+}
+
+export interface DaemonTrayEventPayload {
+  id: number;
+  type: 'TOGGLE_POMO' | 'OPEN_POMO_REMINDER' | 'WIDGET_ACTION';
+  action?:
+    | 'TOGGLE_RUN'
+    | 'EXTEND_5'
+    | 'EXTEND_10'
+    | 'FINISH_SESSION'
+    | 'FOCUS_APP'
+    | 'SET_CORNER'
+    | 'CLOSE_WIDGET'
+    | 'TOGGLE_WIDGET';
+  corner?: DesktopWidgetCorner;
+}
+
 export interface AutoStartStatusInfo {
   ok: boolean;
   enabled: boolean;
@@ -69,6 +106,17 @@ interface ElectronMonkAPI {
     htmlContent: string;
     defaultFileName: string;
   }) => Promise<{ ok: boolean; filePath?: string; canceled?: boolean }>;
+  setContentProtection?: (enabled: boolean) => Promise<{ ok: boolean; enabled?: boolean; error?: string }>;
+  captureSafeScreenshot?: (options?: {
+    saveToDisk?: boolean;
+    revealInFolder?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    copiedToClipboard?: boolean;
+    filePath?: string | null;
+    protectedDuringCapture?: boolean;
+    error?: string;
+  }>;
   forceQuitDev: () => Promise<void>;
   onWindowFocusChanged: (cb: (data: { isFocused: boolean; timestamp: number }) => void) => () => void;
   onCloseBlocked: (cb: (data: { message: string }) => void) => () => void;
@@ -114,6 +162,35 @@ export function resolveProofImageUrl(
     .replace(/^\/+/, '');
   if (!cleanName) return '';
   const endpoint = `/api/proofs/${encodeURIComponent(cleanName)}`;
+  if (
+    forceAbsoluteOrigin ||
+    (typeof window !== 'undefined' && window.location.protocol === 'file:')
+  ) {
+    return `${DAEMON_ORIGIN}${endpoint}`;
+  }
+  return endpoint;
+}
+
+/**
+ * Chuẩn hóa URI ảnh bìa sách hoặc tệp sách (PDF/TXT/MD/HTML/EPUB) thành URL hiển thị hợp lệ:
+ * - Giữ nguyên data:, http(s):, blob:, file:.
+ * - Tên file thuần (vd: "bookfile-1763...-a1b2.pdf") hoặc "/api/books/files/..." -> "/api/books/files/<filename>"
+ */
+export function resolveBookAssetUrl(
+  uri?: string | null,
+  forceAbsoluteOrigin: boolean = false
+): string {
+  if (!uri) return '';
+  const trimmed = String(uri).trim();
+  if (!trimmed) return '';
+  if (/^(data:|https?:|blob:|file:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  const cleanName = trimmed
+    .replace(/^\/?api\/books\/files\//i, '')
+    .replace(/^\/+/, '');
+  if (!cleanName) return '';
+  const endpoint = `/api/books/files/${encodeURIComponent(cleanName)}`;
   if (
     forceAbsoluteOrigin ||
     (typeof window !== 'undefined' && window.location.protocol === 'file:')
@@ -169,6 +246,7 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
     session: {
       ...raw.session,
       isMonkModeOn: false,
+      survivalDays: Array.isArray(raw.session.survivalDays) ? raw.session.survivalDays : [],
     },
     ritualGroups: Array.isArray(raw.ritualGroups) ? raw.ritualGroups : [],
     peakGoals: Array.isArray(raw.peakGoals) ? raw.peakGoals : [],
@@ -191,6 +269,46 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
       raw.dailyWorkShiftLogs && typeof raw.dailyWorkShiftLogs === 'object'
         ? raw.dailyWorkShiftLogs
         : {},
+    dailySleepLogs:
+      raw.dailySleepLogs && typeof raw.dailySleepLogs === 'object'
+        ? raw.dailySleepLogs
+        : {},
+    dailyBriefings:
+      raw.dailyBriefings && typeof raw.dailyBriefings === 'object'
+        ? raw.dailyBriefings
+        : {},
+    books: Array.isArray(raw.books) ? raw.books : [],
+    bookReadingLogs: Array.isArray(raw.bookReadingLogs) ? raw.bookReadingLogs : [],
+    readingDailyGoalPages:
+      typeof raw.readingDailyGoalPages === 'number' && raw.readingDailyGoalPages > 0
+        ? raw.readingDailyGoalPages
+        : 15,
+    readingDailyGoalMins:
+      typeof raw.readingDailyGoalMins === 'number' && raw.readingDailyGoalMins > 0
+        ? raw.readingDailyGoalMins
+        : 20,
+    huayuHub:
+      raw.huayuHub && typeof raw.huayuHub === 'object'
+        ? {
+            favorites: Array.isArray(raw.huayuHub.favorites) ? raw.huayuHub.favorites : [],
+            customResources: Array.isArray(raw.huayuHub.customResources)
+              ? raw.huayuHub.customResources
+              : [],
+            themeMode: raw.huayuHub.themeMode === 'light' ? 'light' : 'dark',
+          }
+        : {
+            favorites: [],
+            customResources: [],
+            themeMode: 'dark',
+          },
+    financeHub: normalizeFinanceHubData(raw.financeHub),
+    notesHub: normalizeNotesHubData(raw.notesHub),
+    passwordVault:
+      raw.passwordVault &&
+      typeof raw.passwordVault === 'object' &&
+      raw.passwordVault.cipher === 'AES-256-GCM'
+        ? raw.passwordVault
+        : null,
   };
 }
 
@@ -198,20 +316,39 @@ let pendingSaveTimer: number | null = null;
 let pendingSavePayload: MonkDatabaseSchema | null = null;
 let pendingSaveAllowEmpty = false;
 
+function scheduleIdleLocalStorageWrite(key: string, serialized: string): void {
+  const win = typeof window !== 'undefined' ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }) : null;
+  if (win && typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(() => safeSetLocalStorage(key, serialized), { timeout: 1500 });
+  } else {
+    setTimeout(() => safeSetLocalStorage(key, serialized), 0);
+  }
+}
+
+function shouldUseElectronFileIpcDb(): boolean {
+  return Boolean(
+    window.monkDesktopAPI &&
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'file:'
+  );
+}
+
 async function commitSaveToHost(
   stampedDb: MonkDatabaseSchema,
   allowEmptyOverwrite: boolean
 ): Promise<void> {
-  safeSetLocalStorage(LOCAL_STORAGE_KEY, JSON.stringify(stampedDb));
-  if (window.monkDesktopAPI) {
-    await window.monkDesktopAPI.saveDB(stampedDb);
+  // Single JSON.stringify pass instead of serializing twice on the main thread
+  const serializedDb = JSON.stringify(stampedDb);
+  scheduleIdleLocalStorageWrite(LOCAL_STORAGE_KEY, serializedDb);
+  if (shouldUseElectronFileIpcDb()) {
+    await window.monkDesktopAPI!.saveDB(stampedDb);
     return;
   }
   try {
     await fetch(apiUrl('/api/db'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: stampedDb, allowEmptyOverwrite }),
+      body: `{"data":${serializedDb},"allowEmptyOverwrite":${allowEmptyOverwrite ? 'true' : 'false'}}`,
     });
   } catch {
     // Saved in localStorage already
@@ -229,15 +366,17 @@ export function flushPendingDatabaseSave(useBeacon: boolean = false): void {
   pendingSavePayload = null;
   pendingSaveAllowEmpty = false;
 
-  safeSetLocalStorage(LOCAL_STORAGE_KEY, JSON.stringify(payload));
-  if (window.monkDesktopAPI) {
-    void window.monkDesktopAPI.saveDB(payload);
+  const serializedDb = JSON.stringify(payload);
+  safeSetLocalStorage(LOCAL_STORAGE_KEY, serializedDb);
+  if (shouldUseElectronFileIpcDb()) {
+    void window.monkDesktopAPI!.saveDB(payload);
     return;
   }
   if (useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    const blob = new Blob([JSON.stringify({ data: payload, allowEmptyOverwrite: allowEmpty })], {
-      type: 'application/json',
-    });
+    const blob = new Blob(
+      [`{"data":${serializedDb},"allowEmptyOverwrite":${allowEmpty ? 'true' : 'false'}}`],
+      { type: 'application/json' }
+    );
     navigator.sendBeacon(apiUrl('/api/db'), blob);
     return;
   }
@@ -270,8 +409,8 @@ export const desktopBridge = {
       localStorage.removeItem(k);
     }
 
-    if (window.monkDesktopAPI) {
-      const loaded = await window.monkDesktopAPI.loadDB();
+    if (shouldUseElectronFileIpcDb()) {
+      const loaded = await window.monkDesktopAPI!.loadDB();
       const db = upgradeOrNormalizeDb(loaded);
       if (db && db.session) {
         safeSetLocalStorage(LOCAL_STORAGE_KEY, JSON.stringify(db));
@@ -372,7 +511,7 @@ export const desktopBridge = {
       if (toSave) {
         void commitSaveToHost(toSave, allowEmpty);
       }
-    }, 400);
+    }, 500);
   },
 
   flushPendingSave(): void {
@@ -524,7 +663,7 @@ export const desktopBridge = {
     lastActiveAt?: number;
     dbUpdatedAt?: number;
     suggestedReturnHome?: SuggestedReturnHomeInfo | null;
-    pendingTrayAction?: { id: number; type: 'TOGGLE_POMO' } | null;
+    pendingTrayAction?: DaemonTrayEventPayload | null;
   }> {
     try {
       const res = await fetch(apiUrl('/api/daemon/heartbeat'), { method: 'POST' });
@@ -533,6 +672,51 @@ export const desktopBridge = {
       // Ignore
     }
     return { ok: false };
+  },
+
+  async syncDesktopPomoWidget(
+    payload: DesktopPomoWidgetStatePayload
+  ): Promise<{ ok: boolean; visible?: boolean; nativeTrayActive?: boolean }> {
+    try {
+      const res = await fetch(apiUrl('/api/daemon/pomo-widget-state'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore when offline or older daemon
+    }
+    return { ok: false, nativeTrayActive: false };
+  },
+
+  subscribeDaemonEvents(onEvent: (evt: DaemonTrayEventPayload) => void): () => void {
+    if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+      return () => {};
+    }
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(apiUrl('/api/daemon/events'));
+      es.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          if (parsed && parsed.type) {
+            onEvent(parsed as DaemonTrayEventPayload);
+          }
+        } catch {
+          // ignore keepalive / non-json
+        }
+      };
+    } catch {
+      return () => {};
+    }
+    return () => {
+      try {
+        es?.close();
+      } catch {
+        // ignore
+      }
+    };
   },
 
   async confirmWorkReturnFromDaemon(): Promise<{
@@ -557,6 +741,41 @@ export const desktopBridge = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ shiftDateStr }),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async sendPomoReminderAction(payload: {
+    action: 'OPEN_POMO' | 'SNOOZE' | 'DISMISS';
+    mins?: number;
+    untilEndOfShift?: boolean;
+  }): Promise<{ ok: boolean }> {
+    try {
+      const res = await fetch(apiUrl('/api/daemon/pomo-reminder-action'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async triggerTestPomoReminderPopup(
+    idleMins: number = 20,
+    playSound: boolean = true
+  ): Promise<{ ok: boolean }> {
+    try {
+      const res = await fetch(apiUrl('/api/daemon/pomo-reminder-test'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idleMins, playSound }),
       });
       if (res.ok) return await res.json();
     } catch {
@@ -656,6 +875,139 @@ export const desktopBridge = {
     return dataUrl;
   },
 
+  async uploadBookCoverImage(dataUrl: string, prefix: string = 'bookcover'): Promise<string> {
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      return dataUrl;
+    }
+    const urlsToTry = [apiUrl('/api/books/upload-cover')];
+    const fallbackUrl = `${DAEMON_ORIGIN}/api/books/upload-cover`;
+    if (!urlsToTry.includes(fallbackUrl)) {
+      urlsToTry.push(fallbackUrl);
+    }
+    for (const targetUrl of urlsToTry) {
+      try {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl, prefix }),
+        });
+        if (res.ok) {
+          const parsed = await res.json();
+          if (parsed?.filename) {
+            return String(parsed.filename);
+          }
+        }
+      } catch {
+        // Thử tiếp hoặc giữ dataUrl nén gọn nếu máy chủ chưa nạp route mới
+      }
+    }
+    return dataUrl;
+  },
+
+  async uploadBookFile(file: File): Promise<{
+    ok: boolean;
+    filename?: string;
+    originalName?: string;
+    sizeBytes?: number;
+    mimeType?: string;
+    error?: string;
+  }> {
+    const query = `?name=${encodeURIComponent(file.name || 'book.pdf')}`;
+    const urlsToTry = [apiUrl(`/api/books/upload-file${query}`)];
+    const fallbackUrl = `${DAEMON_ORIGIN}/api/books/upload-file${query}`;
+    if (!urlsToTry.includes(fallbackUrl)) {
+      urlsToTry.push(fallbackUrl);
+    }
+    let lastError = 'Không kết nối được máy chủ cục bộ để lưu tệp sách.';
+    for (const targetUrl of urlsToTry) {
+      try {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': file.type || 'application/octet-stream' },
+          body: file,
+        });
+        if (res.ok) {
+          const parsed = await res.json();
+          if (parsed?.ok && parsed?.filename) {
+            return {
+              ok: true,
+              filename: String(parsed.filename),
+              originalName: String(parsed.originalName || file.name),
+              sizeBytes: Number(parsed.sizeBytes || file.size),
+              mimeType: String(parsed.mimeType || file.type || ''),
+            };
+          }
+        } else if (res.status === 404) {
+          lastError =
+            'Máy chủ nền hiện tại là bản cũ chưa có kho tệp sách. Hãy khởi động lại app Lên Núi (từ khay hệ thống -> Thoát -> mở lại) để tải file PDF/sách!';
+        } else {
+          const errJson = await res.json().catch(() => null);
+          lastError = errJson?.error || `Lỗi máy chủ (${res.status}).`;
+        }
+      } catch {
+        // Try next URL
+      }
+    }
+    return { ok: false, error: lastError };
+  },
+
+  async deleteBookAssetFile(uri?: string | null): Promise<void> {
+    if (!uri) return;
+    const trimmed = String(uri).trim();
+    if (!trimmed || /^(data:|https?:|blob:|file:)/i.test(trimmed)) return;
+    const cleanName = trimmed.replace(/^\/?api\/books\/files\//i, '').replace(/^\/+/, '');
+    if (!cleanName) return;
+    try {
+      await fetch(apiUrl('/api/books/delete-file'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: cleanName }),
+      });
+    } catch {
+      // Ignore cleanup error
+    }
+  },
+
+  async openExternalLinkOrBookFile(params: {
+    url?: string;
+    bookFileUri?: string;
+  }): Promise<{ ok: boolean }> {
+    try {
+      const res = await fetch(apiUrl('/api/os/open-external'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      if (res.ok) return { ok: true };
+    } catch {
+      // Fallback below
+    }
+    if (params.url && typeof window !== 'undefined') {
+      window.open(params.url, '_blank', 'noopener,noreferrer');
+      return { ok: true };
+    }
+    if (params.bookFileUri && typeof window !== 'undefined') {
+      const resolved = resolveBookAssetUrl(params.bookFileUri);
+      if (resolved) {
+        window.open(resolved, '_blank', 'noopener,noreferrer');
+        return { ok: true };
+      }
+    }
+    return { ok: false };
+  },
+
+  async fetchBookTextContent(bookFileUri: string): Promise<string | null> {
+    const resolved = resolveBookAssetUrl(bookFileUri);
+    if (!resolved) return null;
+    try {
+      const res = await fetch(resolved);
+      if (res.ok) return await res.text();
+    } catch {
+      // Ignore
+    }
+    return null;
+  },
+
   async exportScrollToPdf(htmlContent: string, defaultFileName: string) {
     if (window.monkDesktopAPI) {
       return await window.monkDesktopAPI.exportScrollPdf({ htmlContent, defaultFileName });
@@ -717,5 +1069,162 @@ export const desktopBridge = {
       // Ignore
     }
     return { ok: false };
+  },
+
+  /* =========================================================================
+     PASSWORD VAULT — SECURE BROWSER AUTOFILL BRIDGE & STDIN AUTO-TYPE
+     ========================================================================= */
+
+  async getVaultBridgePairingInfo(): Promise<{
+    ok: boolean;
+    serverUrl?: string;
+    pairingToken?: string;
+    extensionDir?: string;
+    extensionExists?: boolean;
+    unlocked?: boolean;
+    syncedCount?: number;
+    expiresAtMs?: number;
+  }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/pairing-info'));
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async rotateVaultBridgeToken(): Promise<{ ok: boolean; pairingToken?: string }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/rotate-token'), { method: 'POST' });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async syncVaultBridgeEntries(
+    entries: Array<{
+      id: string;
+      title: string;
+      username: string;
+      password: string;
+      urls: string[];
+      totpSecret?: string;
+    }>,
+    ttlMins: number = 5
+  ): Promise<{ ok: boolean; syncedCount?: number; expiresAtMs?: number }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/sync'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entries, ttlMins }),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async lockVaultBridge(): Promise<{ ok: boolean }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/lock'), { method: 'POST' });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  async triggerVaultAutoType(payload: {
+    username?: string;
+    password?: string;
+    pressEnter?: boolean;
+    switchPrevWindow?: boolean;
+    delayMs?: number;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/auto-type'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false, error: 'Không kết nối được máy chủ nền Lên Núi.' };
+  },
+
+  async openVaultExtensionFolder(): Promise<{ ok: boolean; folder?: string }> {
+    try {
+      const res = await fetch(apiUrl('/api/vault-bridge/open-extension-folder'), {
+        method: 'POST',
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false };
+  },
+
+  /* =========================================================================
+     STREAM & SCREEN-RECORDING PRIVACY SHIELD (FINANCE + PASSWORD VAULT)
+     ========================================================================= */
+
+  isNativeStreamShieldSupported(): boolean {
+    return Boolean(window.monkDesktopAPI?.setContentProtection);
+  },
+
+  async setStreamContentProtection(enabled: boolean): Promise<{ ok: boolean; enabled?: boolean }> {
+    if (window.monkDesktopAPI?.setContentProtection) {
+      try {
+        return await window.monkDesktopAPI.setContentProtection(Boolean(enabled));
+      } catch {
+        return { ok: false, enabled: false };
+      }
+    }
+    return { ok: false, enabled: false };
+  },
+
+  async captureSafeScreenshot(options?: {
+    saveToDisk?: boolean;
+    revealInFolder?: boolean;
+  }): Promise<{
+    ok: boolean;
+    copiedToClipboard?: boolean;
+    filePath?: string | null;
+    protectedDuringCapture?: boolean;
+    error?: string;
+  }> {
+    if (window.monkDesktopAPI?.captureSafeScreenshot) {
+      try {
+        return await window.monkDesktopAPI.captureSafeScreenshot(options);
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    }
+    return {
+      ok: false,
+      error: 'Cần mở cửa sổ Electron Native để chụp xuyên lớp chống quay màn hình (hoặc dùng Win+Shift+S khi đã tắt Stream).',
+    };
+  },
+
+  async getStreamShieldStatus(forceRefresh: boolean = false): Promise<{
+    ok: boolean;
+    streamingDetected: boolean;
+    detectedApps: Array<{ processName: string; title: string; reason: string }>;
+  }> {
+    try {
+      const res = await fetch(
+        apiUrl(`/api/daemon/stream-shield-status${forceRefresh ? '?force=1' : ''}`)
+      );
+      if (res.ok) return await res.json();
+    } catch {
+      // Ignore
+    }
+    return { ok: false, streamingDetected: false, detectedApps: [] };
   },
 };

@@ -1,5 +1,7 @@
 import { MonkDatabaseSchema, OptimizationNoteEntity } from '../types/models';
 import { getTodayDateStr } from './mountainLaws';
+import { createDefaultFinanceHubData } from './financeEngine';
+import { createDefaultNotesHubData } from './notesEngine';
 
 export { getTodayDateStr };
 
@@ -49,6 +51,7 @@ export function createInitialDatabase(includeDefaultRitualFrames: boolean = true
       currentTargetEndTime: now + 30 * 86400000,
       isMonkModeOn: false,
       currentStreak: 0,
+      longestStreak: 0,
       violationCount: 0,
       mottoText:
         'Tương lai nhìn lại sẽ là cảm ơn vì đã nỗ lực, chứ không phải là "Giá như..."',
@@ -61,6 +64,8 @@ export function createInitialDatabase(includeDefaultRitualFrames: boolean = true
       autoStartWithWindows: true,
       autoOpenOnViolation: true,
       pendingOfflineReport: null,
+      survivalDays: [],
+      activeTimerRecovery: null,
     },
     peakGoals: [],
     ritualGroups: includeDefaultRitualFrames
@@ -101,5 +106,18 @@ export function createInitialDatabase(includeDefaultRitualFrames: boolean = true
     focusSessionLogs: [],
     savedScheduleProfiles: [],
     dailyWorkShiftLogs: {},
+    dailyBriefings: {},
+    books: [],
+    bookReadingLogs: [],
+    readingDailyGoalPages: 15,
+    readingDailyGoalMins: 20,
+    huayuHub: {
+      favorites: [],
+      customResources: [],
+      themeMode: 'dark',
+    },
+    financeHub: createDefaultFinanceHubData(now),
+    notesHub: createDefaultNotesHubData(),
+    passwordVault: null,
   };
 }

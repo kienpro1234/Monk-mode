@@ -1,18 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Flame, ShieldAlert, ShieldCheck, Coffee } from 'lucide-react';
+import { Calendar, Flame, ShieldAlert, ShieldCheck, Coffee, Trophy } from 'lucide-react';
 import { MonkDatabaseSchema } from '../types/models';
 import {
+  computeHistoricalLongestStreak,
   getEffectiveNightStartTime,
   getLawConfig,
   getShiftDateStr,
   isRestDay,
-  isRitualScheduledForDate,
+  isRitualApplicableForDate,
+  isSurvivalDay,
   shiftDateStr,
   findDayViolations,
   VIOLATION_TYPE_LABELS,
+  getViolationSubLogs,
 } from '../services/mountainLaws';
 
-type HeatmapDayStatus = 'CLEAN_HIGH' | 'CLEAN_MID' | 'CLEAN_LOW' | 'VIOLATED' | 'REST_DAY' | 'PENDING_TODAY' | 'INACTIVE';
+type HeatmapDayStatus =
+  | 'CLEAN_HIGH'
+  | 'CLEAN_MID'
+  | 'CLEAN_LOW'
+  | 'VIOLATED'
+  | 'REST_DAY'
+  | 'SURVIVAL_DAY'
+  | 'PENDING_TODAY'
+  | 'INACTIVE';
 
 interface HeatmapDayCell {
   date: string;
@@ -38,12 +49,17 @@ function formatViDateShort(dateStr: string): string {
   return `${d}/${m}/${y}`;
 }
 
-export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayStr }) => {
+export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({ db, todayStr }) => {
   const [rangeDays, setRangeDays] = useState<90 | 180 | 365>(90);
   const [hoveredCell, setHoveredCell] = useState<HeatmapDayCell | null>(null);
 
   const lawConfig = useMemo(() => getLawConfig(db), [db]);
   const nightStartStr = useMemo(() => getEffectiveNightStartTime(lawConfig), [lawConfig]);
+  const currentStreak = db.session.currentStreak || 0;
+  const longestStreak = useMemo(
+    () => computeHistoricalLongestStreak(db),
+    [db.session.longestStreak, db.session.currentStreak, db.violations]
+  );
 
   const { weeks, summary } = useMemo(() => {
     const startMs = db.session.startTime || Date.now();
@@ -66,7 +82,10 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
       if (heatmapResetDate && v.date < heatmapResetDate) continue;
       if (heatmapResetAt && v.timestamp && v.timestamp < heatmapResetAt) continue;
       const list = vioByDate.get(v.date) || [];
-      list.push(VIOLATION_TYPE_LABELS[v.type] || v.reason);
+      const subLogs = getViolationSubLogs(v);
+      for (const s of subLogs) {
+        list.push(VIOLATION_TYPE_LABELS[s.type] || s.reason);
+      }
       vioByDate.set(v.date, list);
     }
 
@@ -123,7 +142,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
       let scheduledRituals = 0;
       for (const g of db.ritualGroups || []) {
         for (const it of g.items) {
-          if (isRitualScheduledForDate(it, date)) {
+          if (isRitualApplicableForDate(it, date)) {
             if (!it.createdAt || getShiftDateStr(it.createdAt, lawConfig.workShiftMode, nightStartStr) <= date) {
               scheduledRituals++;
             }
@@ -136,6 +155,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
       }
 
       const isApprovedRest = restMap.has(date) && isRestDay(db, date, lawConfig);
+      const isSurvival = !isApprovedRest && isSurvivalDay(db, date, lawConfig);
       let status: HeatmapDayStatus = 'INACTIVE';
 
       if (dayViolations.length > 0) {
@@ -144,6 +164,19 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
       } else if (isApprovedRest) {
         status = 'REST_DAY';
         restCount++;
+      } else if (isSurvival) {
+        if (date === todayStr) {
+          const todayFindings = findDayViolations(db, todayStr, lawConfig);
+          if (todayFindings.length === 0) {
+            status = 'SURVIVAL_DAY';
+            cleanCount++;
+          } else {
+            status = 'PENDING_TODAY';
+          }
+        } else {
+          status = 'SURVIVAL_DAY';
+          cleanCount++;
+        }
       } else if (date === todayStr) {
         const todayFindings = findDayViolations(db, todayStr, lawConfig);
         if (todayFindings.length === 0 && (completedTodos > 0 || completedRituals > 0)) {
@@ -236,6 +269,24 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
 
       {/* KPI Strip */}
       <div className="heatmap-kpi-strip">
+        <div className="heatmap-kpi-item gold" title="Chuỗi ngày kỷ luật dài nhất từng đạt trong toàn bộ lịch sử dùng app">
+          <Trophy size={16} color="#f0c878" />
+          <span>
+            Kỷ lục dài nhất:{' '}
+            <strong style={{ color: '#f5d48a' }}>{longestStreak} ngày</strong>
+            {currentStreak > 0 && currentStreak >= longestStreak && (
+              <em style={{ marginLeft: 5, fontSize: 11, color: '#a8d8c6', fontStyle: 'normal' }}>
+                (Đỉnh cao!)
+              </em>
+            )}
+          </span>
+        </div>
+        <div className="heatmap-kpi-item">
+          <Flame size={16} color="#ff9800" />
+          <span>
+            Chuỗi hiện tại: <strong>{currentStreak} ngày</strong>
+          </span>
+        </div>
         <div className="heatmap-kpi-item jade">
           <ShieldCheck size={16} color="#5BAE93" />
           <span>
@@ -255,7 +306,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
           </span>
         </div>
         <div className="heatmap-kpi-item">
-          <Flame size={16} color="#ff9800" />
+          <Flame size={16} color="#7DBFA8" />
           <span>
             Tỷ lệ giữ giới: <strong>{summary.adherencePct}%</strong>
           </span>
@@ -282,6 +333,8 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
                     ? `${formatViDateShort(cell.date)}: ${cell.violationsCount} vi phạm (${cell.violationSummary})`
                     : cell.status === 'REST_DAY'
                     ? `${formatViDateShort(cell.date)}: Ngày nghỉ có phép — ${cell.restReason}`
+                    : cell.status === 'SURVIVAL_DAY'
+                    ? `${formatViDateShort(cell.date)}: 🛡️ Ngày Sinh Tồn (MVD — giữ chuỗi thành công)`
                     : cell.status === 'PENDING_TODAY'
                     ? `${formatViDateShort(cell.date)} (Hôm nay): Đang thực hiện (${cell.completedTodos} Todo, ${cell.completedRituals} Nghi thức)`
                     : cell.status === 'INACTIVE'
@@ -320,6 +373,10 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
                 <span style={{ color: '#f0c878' }}>
                   Thẻ Nghỉ Có Phép ({activePreview.restReason}) — Streak được bảo toàn
                 </span>
+              ) : activePreview.status === 'SURVIVAL_DAY' ? (
+                <span style={{ color: '#ffb74d' }}>
+                  🛡️ Ngày Sinh Tồn (MVD — ≥15p tập trung + ≥50% nghi thức) — Streak được bảo toàn
+                </span>
               ) : activePreview.status === 'PENDING_TODAY' ? (
                 <span style={{ color: '#ffd54f' }}>
                   Hôm nay đang thực hiện: {activePreview.completedTodos} Todo,{' '}
@@ -348,10 +405,12 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = ({ db, todayS
           <span className="heatmap-cell status-clean_high" />
           <span>Nghỉ phép</span>
           <span className="heatmap-cell status-rest_day" />
+          <span>Sinh tồn</span>
+          <span className="heatmap-cell status-survival_day" />
           <span>Vi phạm</span>
           <span className="heatmap-cell status-violated" />
         </div>
       </div>
     </div>
   );
-};
+});

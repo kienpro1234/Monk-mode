@@ -11,6 +11,10 @@ import {
   WorkShiftMode,
 } from '../types/models';
 import { shiftDateStr } from './mountainLaws';
+import {
+  analyzeShiftChronotype,
+  classifyMountainCognitiveLoad,
+} from './chronotypeEngine';
 
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
@@ -183,6 +187,10 @@ export function isSlotActiveNow(slot: ClimbingTimeSlotItem, nowMs: number = Date
   if (start < 0 || end < 0) return false;
   if (end > start) {
     return nowMins >= start && nowMins < end;
+  }
+  if (end < start) {
+    // Khung giờ vắt qua nửa đêm (VD: Ngủ 22:30 – 06:00)
+    return nowMins >= start || nowMins < end;
   }
   return false;
 }
@@ -568,6 +576,8 @@ export function generateSmartClimbingSchedule(
 ): AIClimbingSchedulePlan {
   const now = Date.now();
   const insights = analyzeMountainBalance(db, options.todayStr);
+  const chronotype = analyzeShiftChronotype(db, options.todayStr);
+  const bioProfile = options.shiftMode === 'NIGHT' ? chronotype.night : chronotype.day;
   const geometry = buildShiftWindowGeometry(options);
   const allocation = allocateDayMountains(
     insights,
@@ -575,6 +585,10 @@ export function generateSmartClimbingSchedule(
     options.maxMountainsPerDay,
     options.customUserPrompt
   );
+
+  const climbMidMins = (geometry.climbWindowStart + geometry.climbWindowEnd) / 2;
+  const bioPeakMidMins = ((bioProfile.peakWindowStartHour + 1) % 24) * 60;
+  const preferHeavyFirst = bioPeakMidMins <= climbMidMins || bioProfile.isEstimatedBaseline;
 
   const pinnedComboNote = (db.optimizationNotes || []).find(
     (n) => n.isPinned || n.category === 'COMBO_TIME_SAVER'
@@ -584,7 +598,15 @@ export function generateSmartClimbingSchedule(
 
   const days: DayClimbingPlan[] = WEEKDAY_ORDER.map((dow, dayIdx) => {
     const dayLabel = WEEKDAY_LABELS[dow];
-    const assigned = allocation.get(dow) || [];
+    const rawAssigned = allocation.get(dow) || [];
+    const assigned =
+      rawAssigned.length >= 2
+        ? [...rawAssigned].sort((a, b) => {
+            const loadA = classifyMountainCognitiveLoad(a.goal) === 'HEAVY_COGNITIVE' ? 0 : 1;
+            const loadB = classifyMountainCognitiveLoad(b.goal) === 'HEAVY_COGNITIVE' ? 0 : 1;
+            return preferHeavyFirst ? loadA - loadB : loadB - loadA;
+          })
+        : rawAssigned;
     const daySlots: ClimbingTimeSlotItem[] = geometry.prefixRoutineSlots.map((s, sIdx) => ({
       ...s,
       id: `slot-${dow}-pre-${sIdx}-${now}`,
@@ -636,6 +658,12 @@ export function generateSmartClimbingSchedule(
 
         const duration = Math.max(15, slotEnd - slotStart);
 
+        const cogLoad = classifyMountainCognitiveLoad(insight.goal);
+        const bioHint =
+          cogLoad === 'HEAVY_COGNITIVE'
+            ? `🧬 Giờ Vàng (${bioProfile.peakWindowLabel}): Ưu tiên núi nặng não trước.`
+            : `⚡ Khung vận động/kỹ năng: Tối ưu để sau khối học nặng não.`;
+
         daySlots.push({
           id: `slot-${dow}-climb-${idx}-${now}-${dayIdx}`,
           startTime: formatMinsToTime(slotStart),
@@ -647,10 +675,10 @@ export function generateSmartClimbingSchedule(
           pomodoroMins: duration,
           notes:
             insight.status === 'NEGLECTED'
-              ? `Ưu tiên bù lại thời gian cho núi đang bị lơ là (tỷ trọng hiện tại ${insight.sharePct}%).`
+              ? `${bioHint} Bù tỷ trọng đang lơ là (${insight.sharePct}%).`
               : insight.status === 'OVER_FOCUSED'
-              ? `Giữ nhịp vừa đủ để nhường thời gian cho các đỉnh núi khác.`
-              : `Giữ nhịp độ cân bằng giữa các đỉnh núi.`,
+              ? `${bioHint} Giữ nhịp vừa đủ để chia đều đỉnh khác.`
+              : `${bioHint} Giữ nhịp độ cân bằng giữa các đỉnh núi.`,
         });
 
         cursorMins = slotEnd;
@@ -722,6 +750,9 @@ export function generateSmartClimbingSchedule(
       `Áp dụng bí kíp 1 công đôi việc: "${pinnedComboNote.title}" vào khung nghỉ chuyển tiếp giữa các ngọn núi.`
     );
   }
+  offlineTips.push(
+    `🧬 Bản Đồ Giờ Vàng (${bioProfile.peakWindowLabel}): Các núi nặng não (Ngoại ngữ/Tư duy) tự động xếp vào giờ vàng, kỹ năng vận động/nghệ thuật để khung năng lượng kế tiếp.`
+  );
   offlineTips.push(
     options.shiftMode === 'NIGHT'
       ? `Bảo vệ tuyệt đối khung ${getNightPrepStartTime(options.nightWorkStartTime)}–${options.nightWorkStartTime} trước giờ vào ca để không bị kiệt sức lúc đi làm.`
@@ -801,25 +832,91 @@ export function cascadeRecalculateDaySlots(
     return copy;
   }
 
-  // Find hard upper ceiling (earliest PREP_WORK slot AFTER idx, or 24:00)
-  let lockIdx = -1;
-  for (let j = idx + 1; j < copy.length; j++) {
-    if (copy[j].kind === 'PREP_WORK') {
-      lockIdx = j;
-      break;
+  // Special handling for SLEEP slots: fully support overnight windows (e.g. 22:30 -> 06:00 = 7h30p)
+  // without clamping startTime below morning PREP_WORK (06:00 -> 05:55 bug!).
+  if (target.kind === 'SLEEP') {
+    const prevStart = parseTimeToMins(slots[idx].startTime, 0);
+    const prevEnd = parseTimeToMins(slots[idx].endTime, 360);
+    let sMins = parseTimeToMins(target.startTime, prevStart);
+    let eMins = parseTimeToMins(target.endTime, prevEnd);
+    const nextSlot = idx < copy.length - 1 ? copy[idx + 1] : null;
+    const nextPrepStart =
+      nextSlot?.kind === 'PREP_WORK' ? parseTimeToMins(nextSlot.startTime, -1) : -1;
+
+    if (changedField === 'startTime') {
+      let dur = eMins - sMins;
+      if (dur <= 0) dur += 1440;
+      dur = Math.max(30, Math.min(16 * 60, dur));
+      target.startTime = formatMinsToTime(sMins % 1440);
+      target.endTime = formatMinsToTime(eMins === 1440 ? 1440 : eMins % 1440);
+      target.pomodoroMins = dur;
+    } else if (changedField === 'endTime') {
+      let dur = eMins - sMins;
+      if (dur <= 0) dur += 1440;
+      dur = Math.max(30, Math.min(16 * 60, dur));
+      target.startTime = formatMinsToTime(sMins % 1440);
+      target.endTime = formatMinsToTime(eMins === 1440 ? 1440 : eMins % 1440);
+      target.pomodoroMins = dur;
+    } else if (changedField === 'pomodoroMins') {
+      const dur = Math.max(30, Math.min(16 * 60, Math.round(Number(rawPatch.pomodoroMins) || 420)));
+      if (nextPrepStart >= 0 && (sMins + dur > nextPrepStart || prevStart > prevEnd)) {
+        // Giữ nguyên giờ dậy trước khóa 1h đi làm sáng (VD: 06:00) và lùi giờ đi ngủ qua nửa đêm (VD: 22:30 -> 06:00)
+        eMins = nextPrepStart;
+        sMins = (eMins - dur + 1440) % 1440;
+      } else {
+        eMins = (sMins + dur) % 1440;
+      }
+      target.startTime = formatMinsToTime(sMins);
+      target.endTime = formatMinsToTime(eMins);
+      target.pomodoroMins = dur;
     }
+
+    // If next slot is a daytime wake-up CLIMB/REST slot (e.g. NIGHT shift wake up at 14:30 -> push downstream), cascade gently
+    const finalEnd = parseTimeToMins(target.endTime, 0);
+    if (
+      idx < copy.length - 1 &&
+      copy[idx + 1].kind !== 'PREP_WORK' &&
+      finalEnd > parseTimeToMins(copy[idx + 1].startTime, finalEnd)
+    ) {
+      let cur = finalEnd;
+      for (let j = idx + 1; j < copy.length; j++) {
+        if (copy[j].kind === 'PREP_WORK') break;
+        const d = Math.max(10, copy[j].pomodoroMins || 30);
+        const s = cur;
+        const e = Math.min(1440, s + d);
+        copy[j].startTime = formatMinsToTime(s);
+        copy[j].endTime = formatMinsToTime(e);
+        copy[j].pomodoroMins = Math.max(5, e - s);
+        cur = e;
+      }
+    }
+    return copy;
   }
-  const hardLimitMins = lockIdx >= 0 ? parseTimeToMins(copy[lockIdx].startTime, 1440) : 1440;
 
   let curStart = parseTimeToMins(target.startTime, 0);
   let curEnd = parseTimeToMins(target.endTime, curStart + Math.max(10, target.pomodoroMins || 30));
 
+  // Only treat a subsequent PREP_WORK slot as an upper ceiling if it actually occurs AFTER curStart
+  // (prevents morning 06:00 PREP_WORK from clamping a freely-edited 10:00 / 19:00 slot down to 05:55!)
+  let lockIdx = -1;
+  for (let j = idx + 1; j < copy.length; j++) {
+    if (copy[j].kind === 'PREP_WORK') {
+      const prepStart = parseTimeToMins(copy[j].startTime, 1440);
+      if (prepStart > curStart + 5) {
+        lockIdx = j;
+        break;
+      }
+    }
+  }
+  const hardLimitMins = lockIdx >= 0 ? parseTimeToMins(copy[lockIdx].startTime, 1440) : 1440;
+
   if (changedField === 'startTime') {
     const dur = Math.max(5, target.pomodoroMins || 30);
-    curStart = Math.max(0, Math.min(hardLimitMins - 5, curStart));
-    curEnd = Math.min(hardLimitMins, curStart + dur);
-    // If new start overlaps previous non-locked slot, shrink previous slot cleanly
-    if (idx > 0 && copy[idx - 1].kind !== 'PREP_WORK') {
+    curStart = Math.max(0, Math.min(1435, curStart));
+    const upperCap = hardLimitMins > curStart + 5 ? hardLimitMins : 1440;
+    curEnd = Math.min(upperCap, curStart + dur);
+    // If new start overlaps previous non-locked, non-sleep slot, shrink previous slot cleanly
+    if (idx > 0 && copy[idx - 1].kind !== 'PREP_WORK' && copy[idx - 1].kind !== 'SLEEP') {
       const prevStart = parseTimeToMins(copy[idx - 1].startTime, 0);
       const prevEnd = parseTimeToMins(copy[idx - 1].endTime, curStart);
       if (prevEnd > curStart && curStart > prevStart) {
@@ -828,15 +925,39 @@ export function cascadeRecalculateDaySlots(
       }
     }
   } else if (changedField === 'endTime') {
-    curEnd = Math.max(curStart + 5, Math.min(hardLimitMins, curEnd));
+    const rawEnd = Math.max(5, Math.min(1440, curEnd));
+    if (rawEnd <= curStart) {
+      // User chose an endTime earlier than old startTime (e.g. setting 10:00 before changing startTime from 14:00)
+      // Honor their chosen endTime and shift startTime cleanly before it instead of rejecting their input!
+      const prevDur = Math.max(5, Math.min(rawEnd, target.pomodoroMins || 45));
+      curEnd = rawEnd;
+      curStart = Math.max(0, curEnd - prevDur);
+    } else {
+      const upperCap = hardLimitMins > curStart + 5 && rawEnd <= hardLimitMins + 30 ? Math.min(hardLimitMins, rawEnd) : rawEnd;
+      curEnd = Math.max(curStart + 5, Math.min(1440, upperCap));
+    }
   } else if (changedField === 'pomodoroMins') {
     const desiredDur = Math.max(5, Number(rawPatch.pomodoroMins) || 15);
-    curEnd = Math.max(curStart + 5, Math.min(hardLimitMins, curStart + desiredDur));
+    const upperCap = hardLimitMins > curStart + 5 ? hardLimitMins : 1440;
+    curEnd = Math.max(curStart + 5, Math.min(upperCap, curStart + desiredDur));
   }
 
   target.startTime = formatMinsToTime(curStart);
   target.endTime = formatMinsToTime(curEnd);
   target.pomodoroMins = Math.max(5, curEnd - curStart);
+
+  // If this slot was sitting before an earlier morning PREP_WORK and user moved it AFTER that PREP_WORK,
+  // re-order non-sleep slots chronologically so the timeline remains clean.
+  const hasEarlierPrepAfterIdx = copy
+    .slice(idx + 1)
+    .some((s) => s.kind === 'PREP_WORK' && parseTimeToMins(s.startTime, 1440) <= curStart);
+  if (hasEarlierPrepAfterIdx) {
+    const sleepSlots = copy.filter((s) => s.kind === 'SLEEP');
+    const nonSleep = copy
+      .filter((s) => s.kind !== 'SLEEP')
+      .sort((a, b) => parseTimeToMins(a.startTime, 0) - parseTimeToMins(b.startTime, 0));
+    return [...sleepSlots, ...nonSleep];
+  }
 
   // Determine contiguous downstream slots to auto-cascade (until hard ceiling / PREP_WORK)
   const stopIdx = lockIdx >= 0 ? lockIdx : copy.length;
@@ -960,17 +1081,34 @@ export function autoPlaceNewSlotInDay(
   existingSlots: ClimbingTimeSlotItem[],
   newSlot: ClimbingTimeSlotItem
 ): ClimbingTimeSlotItem[] {
-  const prepSuffixIdx = existingSlots.findIndex(
-    (s, i) => i > 0 && s.kind === 'PREP_WORK'
-  );
-  const insertAt = prepSuffixIdx > 0 ? prepSuffixIdx : existingSlots.length;
-  const prevSlot = insertAt > 0 ? existingSlots[insertAt - 1] : null;
-  const hardLimit = prepSuffixIdx > 0 ? parseTimeToMins(existingSlots[prepSuffixIdx].startTime, 1440) : 1440;
+  // Only treat PREP_WORK as a trailing ceiling when it sits AFTER climbing (e.g. NIGHT shift 18:00-19:00),
+  // NEVER mistake a DAY shift morning PREP_WORK (06:00-07:00) for the end of the day!
+  let prepSuffixIdx = -1;
+  for (let i = existingSlots.length - 1; i >= 0; i--) {
+    const sl = existingSlots[i];
+    if (sl.kind === 'PREP_WORK') {
+      const hasClimbAfter = existingSlots.slice(i + 1).some((x) => x.kind === 'CLIMB');
+      const startM = parseTimeToMins(sl.startTime, 0);
+      if (!hasClimbAfter && startM >= 12 * 60) {
+        prepSuffixIdx = i;
+        break;
+      }
+    }
+  }
 
-  const sMins = prevSlot
-    ? Math.min(hardLimit - 15, parseTimeToMins(prevSlot.endTime))
-    : parseTimeToMins(newSlot.startTime, 20 * 60);
+  const insertAt = prepSuffixIdx >= 0 ? prepSuffixIdx : existingSlots.length;
+  const prevSlot = insertAt > 0 ? existingSlots[insertAt - 1] : null;
+  const hardLimit =
+    prepSuffixIdx >= 0 ? parseTimeToMins(existingSlots[prepSuffixIdx].startTime, 1440) : 1440;
   const dur = Math.max(15, newSlot.pomodoroMins || 45);
+
+  let sMins: number;
+  if (prevSlot && prevSlot.kind !== 'SLEEP' && prevSlot.kind !== 'PREP_WORK') {
+    const prevEnd = parseTimeToMins(prevSlot.endTime, 20 * 60);
+    sMins = prevEnd <= hardLimit - 15 ? prevEnd : Math.max(0, hardLimit - dur);
+  } else {
+    sMins = Math.min(hardLimit - 15, parseTimeToMins(newSlot.startTime, 20 * 60));
+  }
   const eMins = Math.min(hardLimit, Math.max(sMins + 15, sMins + dur));
 
   const placed: ClimbingTimeSlotItem = {
@@ -983,6 +1121,61 @@ export function autoPlaceNewSlotInDay(
   const next = [...existingSlots];
   next.splice(insertAt, 0, placed);
   return next;
+}
+
+/**
+ * Đồng bộ thời gian ngủ mới (số phút hoặc giờ đi ngủ -> dậy) vào tất cả khung Ngủ (kind='SLEEP')
+ * trên Lịch Trình AI 7 ngày để khớp hoàn toàn với Trình Chỉnh Giờ Ngủ Riêng & Quỹ Thời Gian.
+ */
+export function syncPlanSleepSlots(
+  plan: AIClimbingSchedulePlan,
+  params: { durationMins: number; startTime?: string; endTime?: string }
+): AIClimbingSchedulePlan {
+  const safeDur = Math.max(30, Math.min(16 * 60, Math.round(params.durationMins || 420)));
+  const hasExplicitRange = Boolean(
+    params.startTime &&
+      params.endTime &&
+      isValidHHMM(params.startTime) &&
+      isValidHHMM(params.endTime)
+  );
+
+  return {
+    ...plan,
+    updatedAt: Date.now(),
+    days: plan.days.map((day) => {
+      const updatedSlots = day.slots.map((slot) => {
+        if (slot.kind !== 'SLEEP') return slot;
+        if (hasExplicitRange) {
+          return {
+            ...slot,
+            startTime: params.startTime!,
+            endTime: params.endTime!,
+            pomodoroMins: safeDur,
+          };
+        }
+        if (day.shiftMode === 'NIGHT') {
+          const sMins = parseTimeToMins(slot.startTime, 7 * 60 + 30);
+          const eMins = (sMins + safeDur) % 1440;
+          return {
+            ...slot,
+            startTime: formatMinsToTime(sMins),
+            endTime: formatMinsToTime(eMins),
+            pomodoroMins: safeDur,
+          };
+        }
+        // DAY shift: giữ nguyên giờ dậy trước khóa sáng (VD: 06:00), lùi giờ đi ngủ tương ứng
+        const eMins = parseTimeToMins(slot.endTime, 6 * 60);
+        const sMins = (eMins - safeDur + 1440) % 1440;
+        return {
+          ...slot,
+          startTime: formatMinsToTime(sMins),
+          endTime: formatMinsToTime(eMins),
+          pomodoroMins: safeDur,
+        };
+      });
+      return { ...day, slots: updatedSlots };
+    }),
+  };
 }
 
 /**
@@ -1672,6 +1865,8 @@ export async function generateScheduleWithGeminiIfConfigured(
   if (insights.length === 0) {
     return { plan: baselinePlan, usedExternalAI: false };
   }
+  const chronotype = analyzeShiftChronotype(db, options.todayStr);
+  const activeBioProfile = options.shiftMode === 'NIGHT' ? chronotype.night : chronotype.day;
 
   const goalsById = new Map(insights.map((i) => [i.goal.id, i]));
   const geometry = buildShiftWindowGeometry(options);
@@ -1697,10 +1892,10 @@ Nhiệm vụ: Lập lịch trình leo núi 7 ngày trong tuần (dayOfWeek: 1,2,
    - Với quỹ thời gian dài (${totalWindowMins} phút), hãy chia mỗi ngày thành **3 đến 4 chặng tập trung** (mỗi chặng dài 50–80 phút, không bao giờ để tổng thời lượng ngày chỉ có 90 phút).
    - Nếu trong ngày leo 2 Đỉnh Núi (hoặc theo chiến lược của người dùng), bạn PHẢI chia 1 đỉnh núi quan trọng thành 2 chặng riêng biệt có mục tiêu tiến triển rõ ràng (VD: Chặng 1 nạp kiến thức/nghe đọc -> Chặng 2 thực hành/làm đề/ôn từ vựng) để tổng thời gian sử dụng hết 100% khung ${windowStartStr}–${windowEndStr}.
 
-3. SẮP XẾP THEO NHỊP SINH HỌC & NĂNG LƯỢNG NÃO BỘ:
-   - Giờ vàng đầu khung (${windowStartStr}): Đặt việc đòi hỏi sự tập trung trí tuệ cao nhất (ngoại ngữ khó như HSK6, tư duy phân tích).
-   - Giữa khung giờ: Đặt các đỉnh núi rèn luyện thể chất / kỹ năng vận động (Body 6 múi, Planche, Calisthenics) và lồng ghép mẹo từ Sổ Bí Kíp (nhẩm từ vựng / nghe audio trong lúc nghỉ giữa hiệp tập).
-   - Cuối khung giờ (sát ${windowEndStr}): Đặt thực hành nhẹ nhàng, nghệ thuật hoặc trải nghiệm (Guitar, tổng kết, đọc nhẹ) để người dùng giữ tinh thần thoải mái trước giờ đi làm ca đêm (hoặc trước khi đi ngủ nếu ca ngày).
+3. SẮP XẾP THEO NHỊP SINH HỌC & BẢN ĐỒ GIỜ VÀNG CÁ NHÂN:
+   - Giờ Vàng sinh học đo được của người dùng ở ca này là: ${activeBioProfile.peakWindowLabel}; khung năng lượng thấp là ${activeBioProfile.lowEnergyWindowLabel}.
+   - PHẢI xếp các đỉnh núi "HEAVY_COGNITIVE" (ngoại ngữ khó như HSK6, tư duy phân tích) vào đúng khung Giờ Vàng (${activeBioProfile.peakWindowLabel}).
+   - Đặt các đỉnh núi "ACTIVE_PHYSICAL_SKILL" (Body 6 múi, Planche, Guitar, trải nghiệm) vào khung kế tiếp hoặc gần ${activeBioProfile.lowEnergyWindowLabel}, lồng ghép mẹo Sổ Bí Kíp.
 
 4. CÂN BẰNG CÁC ĐỈNH NÚI:
    - KHÔNG tập trung lệch chỉ 1 đỉnh núi. Đọc kỹ "balanceStatus", "sharePct", "daysSinceLastWorked" và "remainingMilestones" để kéo các đỉnh bị bỏ quên (NEGLECTED), đồng thời gắn đúng milestone tiếp theo vào "suggestedTask".
@@ -1746,7 +1941,14 @@ ${options.shiftMode === 'NIGHT' ? `5. RÀNG BUỘC CA ĐÊM: Khung tắm rửa/n
       balanceStatus: i.status,
       nextMilestone: i.nextMilestoneTitle,
       remainingMilestones: (i.goal.milestones || []).filter((m) => !m.isCompleted).map((m) => m.title).slice(0, 6),
+      cognitiveLoad: classifyMountainCognitiveLoad(i.goal),
     })),
+    biologicalChronotype: {
+      shiftMode: activeBioProfile.shiftMode,
+      peakWindowLabel: activeBioProfile.peakWindowLabel,
+      lowEnergyWindowLabel: activeBioProfile.lowEnergyWindowLabel,
+      insights: activeBioProfile.insights,
+    },
     optimizationTricks: (db.optimizationNotes || []).slice(0, 6).map((n) => ({
       title: n.title,
       category: n.category,

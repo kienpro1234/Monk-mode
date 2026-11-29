@@ -25,9 +25,16 @@ function monkClassicBundlePlugin(): Plugin {
             (_m, src) => `<script defer src="${src}?v=${ver}"></script>`
           )
           .replace(
-            /<link\s+([^>]*?)rel=["']stylesheet["']([^>]*?)href=["']([^"']+)["']([^>]*)>/gi,
-            (_m, a, b, href, c) =>
-              `<link ${a}rel="stylesheet"${b}href="${href}?v=${ver}"${c}>`.replace(/\s+crossorigin(?:=["'][^"']*["'])?/gi, '')
+            /<link\s+([^>]*?)href=["']([^"']+)["']([^>]*)>/gi,
+            (_m, a, href, b) => {
+              const cleaned = `<link ${a}href="${href}"${b}>`.replace(
+                /\s+crossorigin(?:=["'][^"']*["'])?/gi,
+                ''
+              );
+              return cleaned.includes('stylesheet') && !href.startsWith('http')
+                ? cleaned.replace(`href="${href}"`, `href="${href}?v=${ver}"`)
+                : cleaned;
+            }
           );
       },
     },
