@@ -1,6 +1,6 @@
 # 🧠 ĐẶC TẢ MINI-APP #4: MINDVAULT — SỔ GHI CHÚ, NHẬT KÝ & TƯ DUY
 
-> **Mã Mini-App:** `NOTES` | **Phím tắt:** `Alt + 4` | **Phiên bản:** `v2.5.0`  
+> **Mã Mini-App:** `NOTES` | **Phím tắt:** `Alt + 4` | **Phiên bản:** `v2.7.2`  
 > **Cập nhật lần cuối:** `2026-11-29`  
 > **Dữ liệu chính (`MonkDatabaseSchema`):** `notesHub` (`diaryEntries`, `mindsetNotes`, `privacyDiaryBlur`, `customPrompts`) + dùng chung sống `optimizationNotes` với Monk  
 > **File nguồn chính:** `src/views/NotesAppView.tsx`, `src/components/NotesModals.tsx`, `src/components/MarkdownRenderer.tsx`, `src/services/notesEngine.ts`
@@ -44,5 +44,6 @@ Không gian ghi chú cá nhân thay thế Notion, được thiết kế chuyên 
 ---
 
 ## 3. Lịch Sử Phiên Bản Mini-App
+- **`v2.7.2` (2026-11-29)**: Sửa lỗi dồn dòng trên **Câu tư duy cốt lõi**, **Hành động áp dụng**, **Thẻ Ôn Tập Flashcard** và **Thẻ Ôn Lại Ngẫu Nhiên** (`white-space: pre-wrap`), đồng thời tăng chiều cao mặc định ô nhập câu tư duy lên 5 dòng để dễ soạn thảo nhiều ý.
 - **`v2.5.0` (2026-11-29)**: Mở rộng toàn bộ hộp thoại soạn thảo Nhật Ký, Tư Duy và Bí Kíp (`NotesModals.tsx`) lên kích thước ngang rộng `1320px` với bố cục 2 cột desktop thân thiện, vá triệt để lỗi bị kẹp `max-width: 780px` và lỗi ô nhập liệu/khung Markdown bị hẹp; thêm thanh đếm từ & ký tự trong khung viết.
 - **`v2.1.0` (2026-11-29)**: Ra mắt hoàn chỉnh MindVault (Mini-App #4, `Alt+4`), tiếp nhận toàn bộ kho Bí Kíp & Ý Tưởng từ tab 8 của Monk, thêm cầu nối Thư Phòng Sách, Flashcard ôn tư duy, Markdown tương tác và bảo vệ ảnh đính kèm ở `desktop-server.mjs`.

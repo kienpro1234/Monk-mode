@@ -709,7 +709,7 @@ export const MindsetEditorModal: React.FC<MindsetEditorModalProps> = ({
                 <label className="zen-label">💎 Câu tư duy cốt lõi (Hiển thị trên Thẻ Ôn Tập Flashcard)</label>
                 <textarea
                   className="zen-input nv-core-quote-input"
-                  rows={3}
+                  rows={5}
                   placeholder="Viết đọng lại thành 1-3 câu sắc bén nhất mà chỉ cần đọc lại là bừng tỉnh ngay..."
                   value={coreQuote}
                   onChange={(e) => setCoreQuote(e.target.value)}

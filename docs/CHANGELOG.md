@@ -4,6 +4,46 @@
 
 ---
 
+## [v2.10.0] — 2026-12-03 — Thư Viện 16 Phương Pháp Học Ngoại Ngữ Khoa Học Đã Được Nghiên Cứu & Thực Nghiệm (Huáyǔ Hub)
+### 🔧 Cải tiến (Changed)
+- **Huáyǔ Hub (`CHINESE`, `Alt + 2`) — Nâng cấp tab "8 Cách Học Độc Lạ" thành "📚 Tổng Hợp Phương Pháp Học Ngoại Ngữ Hiệu Quả Nhất Đã Được Nghiên Cứu (16 phương pháp)"** (`src/data/huayuBrainMethodsData.ts`, `src/views/HuayuHubView.tsx`, `src/types/models.ts`, `src/styles/shanshui.css`):
+  - Mở rộng thành **16 phương pháp khoa học đã qua thực nghiệm** chia theo **5 trụ cột** (*🧠 Trí Nhớ & Nhận Thức* • *👂 Hấp Thụ Tự Nhiên Input* • *🗣️ Nói & Phản Xạ Output* • *🧩 Hệ Thống & Chữ Hán* • *⚡ Giấc Ngủ & Thói Quen*): **SRS (Ebbinghaus / Cepeda 254 nghiên cứu)**, **Active Recall (Roediger & Karpicke / Dunlosky)**, **Dual-Coding & Hanzi Movie (Paivio)**, **Sentence Mining & Interleaving (Paul Nation)**, **Comprehensible Input i+1 (Krashen)**, **Extensive & Narrow Reading**, **Listen-and-Sing (ĐH Edinburgh 2014)**, **Active Video Immersion L2 Captions**, **Shadowing 3 tốc độ (Hamada/Kadota)**, **Chorusing (Kjellin)**, **Output Hypothesis & Self-Talk (Swain)**, **Pimsleur Graduated-Interval Recall**, **Four Strands 25%×4 (Paul Nation)**, **Giải phẫu chữ Hình Thanh & Tô màu 4 thanh điệu**, **Sleep Consolidation (Gais/Schreiner)**, và **Low Affective Filter + Feynman + Habit Stacking**.
+  - Mỗi phương pháp hiển thị rõ **Độ mạnh bằng chứng (`🏆 Bằng chứng Vàng` / `⭐ Thực nghiệm xác nhận`)**, **Nguồn nghiên cứu & Tác giả gốc**, **Kết quả thực nghiệm**, **Cơ chế não bộ**, **Quy trình áp dụng từng bước**, và các công cụ/web liên kết trực tiếp.
+  - Bổ sung **🎯 3 Combo ghép phương pháp thực chiến** (bấm để lọc nhanh các phương pháp trong combo), **thanh tìm kiếm theo tên/tác giả/nghiên cứu**, lọc 5 trụ cột, và **nút theo dõi trạng thái cá nhân** (`📖 Chưa thử` → `🔥 Đang thử` → `✅ Hợp với tôi`) lưu bền vững vào `huayuHub.methodStatuses` (có kèm trong sao lưu/nhập JSON).
+
+---
+
+## [v2.9.0] — 2026-12-03 — Huáyǔ Hub 2.9: Phòng Hát & Học Qua Bài Hát (Lyrics Studio), 8 Cách Học Độc Lạ & 16 Web Thân Thiện Não Bộ
+### ✨ Thêm mới (Added)
+- **Huáyǔ Hub (`CHINESE`, `Alt + 2`) — Nâng cấp lên 3 Không Gian Học Toàn Diện** (`src/views/HuayuHubView.tsx`, `src/components/HuayuSongStudio.tsx`, `src/data/huayuHubData.ts`, `src/data/huayuBrainMethodsData.ts`, `src/types/models.ts`, `src/styles/shanshui.css`):
+  - **2 Chuyên mục & 16 Nền tảng Học Độc Lạ Thân Thiện Não Bộ (nâng kho lên 51 tài nguyên):**
+    - **`🎵 Học Qua Nhạc & Phim` (`music` — 8 nguồn):** *Chintonic Chinese Karaoke* (hát karaoke YouTube chạy chữ Hán + Pinyin đồng bộ), *LyricLantern* (học qua nhạc C-Pop bấm tra từ), *Langbeats* (quiz điền từ theo nhạc), *ChineseSong.net*, *Language Reactor* (Netflix/YouTube 2 phụ đề + tự dừng câu), *Language Player* (tô màu thanh điệu), *Yabla Chinese*, và *YouTube Nhạc Hoa Pinyin + Vietsub*.
+    - **`🧠 Độc Lạ & Thân Thiện Não Bộ` (`brainhack` — 8 nguồn):** *Chineasy* (học chữ Hán bằng tranh tượng hình), *Mandarin Blueprint — Hanzi Movie Method* (cung điện ký ức đóng phim chữ Hán), *Ninchanese* (game RPG học HSK), *Games to Learn Chinese* (arcade mini-game miễn phí), *Lazy Chinese* (Comprehensible Input kể chuyện), *M Mandarin* (học qua truyện tranh Manhua có lồng tiếng), *Zhongwen Popup Dictionary* (rê chuột tra từ + màu thanh điệu), và *Migaku* (biến phim/nhạc thành thẻ ôn tập).
+  - **🎤 Phòng Hát & Học Qua Lời Bài Hát (`HuayuSongStudio.tsx`):**
+    - Tích hợp sẵn **6 ca khúc Hoa ngữ kinh điển & viral** phân cấp HSK 1→4 (*月亮代表我的心*, *甜蜜蜜*, *老鼠爱大米*, *童话*, *小幸运*, *起风了*) đầy đủ Chữ Hán + Pinyin + Nghĩa Việt + Từ vựng đắt giá + nút mở MV YouTube & `⏱️ Học Pomo`.
+    - **Tô màu 4 thanh điệu Pinyin** (Đỏ / Cam / Xanh lá / Xanh dương) hỗ trợ cả chế độ Tối & Sáng, **3 chế độ thử thách não** (*Đầy đủ*, *Ẩn Pinyin*, *Đục lỗ đoán chữ Cloze Quiz*), đọc giọng chuẩn `zh-CN` 3 tốc độ (`0.6x / 0.85x / 1.0x`), đọc nối tiếp cả bài highlight karaoke, **lặp 1 câu liên tục (Loop Shadowing)**, đánh dấu *Đã thuộc* và **tự dán thêm bài hát yêu thích của riêng bạn** lưu bền vững vào `huayuHub.customSongs` (tương thích cả xuất/nhập JSON).
+  - **🧠 Cẩm Nang 8 Phương Pháp Học Độc Lạ & Thân Thiện Não Bộ (`HUAYU_BRAIN_METHODS`):** phân tích cơ chế khoa học não bộ & quy trình từng bước cho *Earworm Melody Hack*, *Hanzi Movie Method*, *Comprehensible Input i+1*, *Cày Phim Song Ngữ*, *Tone Color Synesthesia*, *Shadowing 3 tốc độ*, *Gamification* và *Độc thoại 3 phút + Habit Stacking* kèm nút mở thẳng web & Phòng Hát tương ứng.
+
+---
+
+## [v2.8.0] — 2026-12-02 — Bộ Bói Bài Tarot 78 Lá Rider-Waite VIP Trong Trạm Tiện Ích
+### ✨ Thêm mới (Added)
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — 🔮 Bói Bài Tarot 78 Lá Rider-Waite (`TAROT`, nâng tổng lên 12 công cụ All-in-One)** (`src/services/tarotTypes.ts`, `src/services/tarotMajorArcana.ts`, `src/services/tarotMinorWandsCups.ts`, `src/services/tarotMinorSwordsPentacles.ts`, `src/services/tarotEngine.ts`, `src/components/tools/TarotCardArt.tsx`, `src/components/tools/TarotReadingTool.tsx`, `src/views/ToolsAppView.tsx`, `src/components/QuickCommandPalette.tsx`, `src/types/models.ts`, `src/services/currencyEngine.ts`, `src/styles/shanshui.css`):
+  - **Đủ trọn bộ 78 lá chuẩn Rider-Waite 100% offline**: **22 Lá Ẩn Chính** (`0 — The Fool` → `XXI — The World`) + **56 Lá Ẩn Phụ** (đủ 4 bộ Gậy / Cốc / Kiếm / Tiền, từ Át→10 và Tiểu Đồng / Kỵ Sĩ / Nữ Hoàng / Vua). Mỗi lá có đầy đủ giải nghĩa **Lá Xuôi & Lá Ngược**, 4 khía cạnh thực tế (*Tổng quan, Tình cảm, Công việc & Học tập, Tài chính*), lời khuyên hành động, câu khẳng định (Affirmation), cung hoàng đạo/hành tinh và cực tính Yes/No.
+  - **Tranh bài Tarot SVG mạ vàng huyền bí vẽ riêng cho từng lá**: mặt lưng thiên văn mạ vàng trên nền chàm, 22 biểu tượng riêng cho Ẩn Chính, bố cục pip đối xứng cho 4 bộ Ẩn Phụ, huy hiệu vương miện Hoàng Gia và xoay ngược `180°` chuẩn khi rút phải **Lá Ngược (Reversed)**.
+  - **6 kiểu trải bài kinh điển & trải nghiệm tự tay rút bài 3D**: *Thông Điệp Hôm Nay (1 lá)*, *Bói Có hay Không? (Yes/No Oracle)*, *Quá Khứ – Hiện Tại – Tương Lai (3 lá)*, *Vấn Đề – Trở Ngại – Lời Khuyên (3 lá)*, *Tình Yêu & Kết Nối (3 lá)* và *Chữ Thập Định Mệnh (5 lá)* — xào bài bằng `crypto.getRandomValues` (Fisher-Yates), hiệu ứng xào bài, quạt bài úp chạm tay chọn từng lá theo trực giác, hiệu ứng lật bài 3D (`rotateY`), âm thanh chuông/gõ nhẹ (có nút tắt), và **Động cơ Tổng Hợp Luận Giải Thông Minh** theo tỷ lệ Nguyên tố (Lửa/Nước/Khí/Đất) & Ẩn Chính/Ẩn Phụ.
+  - **📖 Nhật Ký Trải Bài lưu bền vững vào `toolsHub.tarotReadings`** (`data/len-nui-db.json`): lưu lại câu hỏi, các lá đã rút, bản tổng hợp, thêm ghi chú chiêm nghiệm đối chiếu thực tế, copy bản luận giải 1 chạm; kèm **📚 Thư Viện Tra Cứu 78 Lá Bài** tìm kiếm & xem thử cả chiều Xuôi/Ngược và phím nhảy nhanh trong `Ctrl + K`.
+
+---
+
+## [v2.7.2] — 2026-11-29 — Sửa Lỗi Mất Xuống Dòng Khi Hiển Thị Tư Duy Trong MindVault
+### 🐛 Sửa lỗi (Fixed)
+- **MindVault (`NOTES`, `Alt + 4`) — Giữ nguyên ký tự xuống dòng (`Enter`) khi hiển thị Tư Duy & Hành Động Áp Dụng** (`src/styles/shanshui.css`, `src/components/NotesModals.tsx`):
+  - Bổ sung `white-space: pre-wrap; word-break: break-word;` cho toàn bộ vùng hiển thị văn bản nhiều dòng trong MindVault: **Câu tư duy cốt lõi** trên thẻ (`.nv-mindset-quote-box`), **Hành động áp dụng** (`.nv-takeaway-box`), **Thẻ Ôn Tập Flashcard** mặt trước/sau & hộp hành động (`.nv-flashcard-quote`, `.nv-flashcard-back-quote`, `.nv-flashcard-action-box p`), và **Thẻ Ôn Lại Ngẫu Nhiên** ở Tổng quan (`.nv-serendipity-quote`, `.nv-serendipity-hack-desc`).
+  - Tăng chiều cao mặc định khung nhập **Câu tư duy cốt lõi** trong hộp thoại soạn thảo (`NotesModals.tsx`, `rows={5}`) để dễ nhìn khi viết nhiều dòng.
+
+---
+
 ## [v2.7.1] — 2026-11-29 — Chuẩn Hóa Bộ Nhập Số & Tiền Tệ Thông Minh (Tách Số 12,000,000, Hết Lỗi Số 0 Đầu & Phím Nhanh 000 / 000000)
 ### 🐛 Sửa lỗi (Fixed)
 - **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — Triệt tiêu hoàn toàn lỗi dính số `0` ở đầu (`003000000`, `07`...) trên mọi ô nhập số & tiền tệ** (`src/components/tools/SmartNumberInput.tsx`, `src/components/tools/SmartCalcTool.tsx`, `src/components/tools/ProCalculatorTool.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/tools/QrImageLabTool.tsx`, `src/components/tools/UnitClockTool.tsx`, `src/components/tools/SleepBreathHealthTool.tsx`, `src/components/tools/LunarDateTool.tsx`, `src/components/tools/DecisionWheelTool.tsx`):

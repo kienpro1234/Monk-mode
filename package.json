@@ -1,6 +1,6 @@
 {
   "name": "len-nui-ascend-desktop",
-  "version": "2.7.1",
+  "version": "2.10.0",
   "description": "LÊN NÚI SUPER APP (All-in-One) — Kỷ luật Monk Mode, Huáyǔ Hub Tiếng Trung, Trạm Tiện Ích Đa Năng, MindVault Ghi Chú & Két Mật Khẩu Zero-Knowledge",
   "main": "electron/main.cjs",
   "scripts": {

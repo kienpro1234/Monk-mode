@@ -13451,9 +13451,11 @@ textarea:focus-visible {
   margin: 0;
   font-size: 14.5px;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.6;
   color: #f6e7ff;
   font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-serendipity-hack-title {
@@ -13467,6 +13469,8 @@ textarea:focus-visible {
   font-size: 12.5px;
   color: #b4beba;
   line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-serendipity-meta {
@@ -13804,9 +13808,11 @@ textarea:focus-visible {
   border: 1px solid rgba(206, 147, 216, 0.34);
   font-size: 15.5px;
   font-weight: 700;
-  line-height: 1.55;
+  line-height: 1.65;
   color: #fbf3ff;
   font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-quote-mark {
@@ -13822,7 +13828,9 @@ textarea:focus-visible {
   border: 1px solid rgba(125, 191, 168, 0.28);
   font-size: 13px;
   color: #d7efe6;
-  line-height: 1.5;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-takeaway-box strong {
@@ -14894,8 +14902,10 @@ textarea:focus-visible {
   margin: 0;
   font-size: 22px;
   font-weight: 800;
-  line-height: 1.5;
+  line-height: 1.55;
   color: #ffffff;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-flashcard-flip-hint {
@@ -14916,9 +14926,12 @@ textarea:focus-visible {
 .nv-flashcard-back-quote {
   font-size: 15px;
   font-style: italic;
+  line-height: 1.6;
   color: #e1bee7;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-flashcard-section strong {
@@ -14946,6 +14959,9 @@ textarea:focus-visible {
   margin: 0;
   color: #e6f4ee;
   font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .nv-flashcard-controls {
@@ -19578,4 +19594,2166 @@ textarea:focus-visible {
 .cur-preset-chip.is-zero-short.is-mil:hover {
   background: rgba(240, 200, 120, 0.3);
   color: #ffffff;
+}
+
+/* =============================================================================
+   TAROT 78-CARD RIDER-WAITE READING STUDIO (.tarot-*)
+   ============================================================================= */
+
+.tarot-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tarot-altar-hero {
+  background: radial-gradient(circle at 82% 14%, rgba(162, 102, 245, 0.16), transparent 46%),
+    radial-gradient(circle at 14% 90%, rgba(243, 207, 122, 0.11), transparent 45%),
+    rgba(13, 14, 24, 0.94);
+  border-color: rgba(243, 207, 122, 0.22);
+}
+
+.tarot-hero-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f3cf7a;
+}
+
+.tarot-hero-title {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #fffdf7;
+}
+
+.tarot-spread-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.tarot-spread-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+  color: #d6ddd9;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.tarot-spread-card:hover {
+  background: rgba(168, 114, 248, 0.11);
+  border-color: rgba(243, 207, 122, 0.42);
+  transform: translateY(-2px);
+}
+
+.tarot-spread-card.is-active {
+  background: linear-gradient(135deg, rgba(142, 68, 173, 0.28), rgba(243, 207, 122, 0.14));
+  border-color: rgba(243, 207, 122, 0.78);
+  box-shadow: 0 8px 24px rgba(142, 68, 173, 0.22);
+}
+
+.tarot-spread-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.tarot-spread-icon {
+  font-size: 20px;
+}
+
+.tarot-spread-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(243, 207, 122, 0.16);
+  border: 1px solid rgba(243, 207, 122, 0.35);
+  color: #f3cf7a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tarot-spread-card strong {
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.tarot-spread-card > span {
+  font-size: 12px;
+  color: #9ba6b0;
+  line-height: 1.4;
+}
+
+.tarot-sample-qs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tarot-sample-q-btn {
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px dashed rgba(243, 207, 122, 0.26);
+  background: rgba(243, 207, 122, 0.05);
+  color: #ded9ea;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tarot-sample-q-btn:hover {
+  background: rgba(243, 207, 122, 0.14);
+  border-color: rgba(243, 207, 122, 0.6);
+  color: #fff;
+}
+
+.tarot-setup-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tarot-pos-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tarot-pos-preview-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tarot-pos-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(243, 207, 122, 0.18);
+  border: 1px solid rgba(243, 207, 122, 0.45);
+  color: #f3cf7a;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.tarot-pos-preview-row strong {
+  display: block;
+  font-size: 13px;
+  color: #f5f3fa;
+}
+
+.tarot-pos-preview-row span {
+  font-size: 11.5px;
+  color: #96a2a8;
+  line-height: 1.4;
+}
+
+.tarot-options-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.5px;
+  color: #cfd8d4;
+}
+
+.tarot-start-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tarot-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border-radius: 11px;
+  border: 1px solid rgba(243, 207, 122, 0.72);
+  background: linear-gradient(135deg, #7e3fd1, #4a1f8c 60%, #9b6b1d);
+  color: #fffdf7;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(126, 63, 209, 0.35);
+  transition: all 0.16s ease;
+  flex: 1;
+}
+
+.tarot-primary-btn.is-sm {
+  padding: 8px 14px;
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+
+.tarot-primary-btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(243, 207, 122, 0.28);
+}
+
+/* SHUFFLING ANIMATION */
+.tarot-shuffle-stage {
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 16px;
+  background: radial-gradient(circle at 50% 42%, rgba(154, 92, 245, 0.2), rgba(11, 12, 20, 0.96));
+  border-color: rgba(243, 207, 122, 0.32);
+}
+
+.tarot-shuffle-deck {
+  position: relative;
+  width: 130px;
+  height: 214px;
+}
+
+.tarot-shuffle-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.6);
+}
+
+.tarot-shuffle-card.is-idx-0 {
+  animation: tarotShuffleL 0.72s ease-in-out infinite alternate;
+}
+
+.tarot-shuffle-card.is-idx-1 {
+  animation: tarotShuffleR 0.72s ease-in-out infinite alternate;
+}
+
+.tarot-shuffle-card.is-idx-2 {
+  animation: tarotShuffleL 0.65s ease-in-out 0.12s infinite alternate;
+}
+
+.tarot-shuffle-card.is-idx-3 {
+  animation: tarotShuffleR 0.65s ease-in-out 0.18s infinite alternate;
+}
+
+@keyframes tarotShuffleL {
+  0% { transform: translateX(0) rotate(0deg); }
+  50% { transform: translateX(-64px) rotate(-14deg); }
+  100% { transform: translateX(8px) rotate(3deg); }
+}
+
+@keyframes tarotShuffleR {
+  0% { transform: translateX(0) rotate(0deg); }
+  50% { transform: translateX(64px) rotate(14deg); }
+  100% { transform: translateX(-8px) rotate(-3deg); }
+}
+
+.tarot-shuffle-title {
+  margin: 0;
+  font-size: 18px;
+  color: #f3cf7a;
+}
+
+/* INTERACTIVE FAN DECK PICKER */
+.tarot-picking-stage {
+  background: radial-gradient(circle at 50% 0%, rgba(142, 68, 173, 0.18), rgba(12, 13, 22, 0.96));
+  border-color: rgba(243, 207, 122, 0.3);
+}
+
+.tarot-picking-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tarot-q-echo {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  font-style: italic;
+  color: #dfd4f5;
+}
+
+.tarot-picking-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tarot-fan-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 52px 24px 36px;
+  overflow-x: auto;
+  min-height: 255px;
+}
+
+.tarot-fan-card {
+  width: 92px;
+  height: 152px;
+  margin-left: -46px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, opacity 0.25s ease;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.65));
+}
+
+.tarot-fan-card:first-child {
+  margin-left: 0;
+}
+
+.tarot-fan-card:not(.is-picked):hover {
+  transform: translateY(-28px) rotate(0deg) scale(1.1);
+  z-index: 60 !important;
+  filter: drop-shadow(0 0 18px rgba(243, 207, 122, 0.7));
+}
+
+.tarot-fan-card.is-picked {
+  opacity: 0.12;
+  transform: translateY(28px) scale(0.86);
+  pointer-events: none;
+}
+
+.tarot-pick-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.tarot-pick-slot {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.025);
+  text-align: center;
+}
+
+.tarot-pick-slot.is-current {
+  border-color: rgba(243, 207, 122, 0.78);
+  background: rgba(243, 207, 122, 0.1);
+}
+
+.tarot-pick-slot.is-filled {
+  border-style: solid;
+  border-color: rgba(75, 240, 112, 0.55);
+  background: rgba(34, 226, 80, 0.11);
+}
+
+.tarot-pick-slot-idx {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a6b2bd;
+  margin-bottom: 2px;
+}
+
+.tarot-pick-slot.is-filled .tarot-pick-slot-idx {
+  color: #5cf280;
+}
+
+.tarot-pick-slot strong {
+  font-size: 13px;
+  color: #fff;
+}
+
+/* 3D FLIP CARD TABLE & SPREAD LAYOUTS */
+.tarot-table-card {
+  background: radial-gradient(circle at 50% 18%, rgba(132, 74, 214, 0.17), rgba(11, 13, 21, 0.96));
+  border-color: rgba(243, 207, 122, 0.28);
+}
+
+.tarot-table-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.tarot-q-banner {
+  margin: 5px 0 0;
+  font-size: 17px;
+  font-style: italic;
+  color: #f8f2ff;
+}
+
+.tarot-table-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tarot-spread-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 12px 6px 8px;
+}
+
+/* Classic 5-Card Cross Layout on wide desktop */
+.tarot-spread-stage.is-cross {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.tarot-slot-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+.tarot-slot-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f3cf7a;
+  text-align: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(243, 207, 122, 0.1);
+  border: 1px solid rgba(243, 207, 122, 0.28);
+}
+
+.tarot-flip-card {
+  width: 172px;
+  height: 284px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  perspective: 1100px;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.tarot-spread-stage.is-cross .tarot-flip-card {
+  width: 148px;
+  height: 244px;
+}
+
+.tarot-flip-card:hover {
+  transform: translateY(-5px);
+}
+
+.tarot-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 13px;
+}
+
+.tarot-flip-card.is-flipped .tarot-flip-inner {
+  transform: rotateY(180deg);
+}
+
+.tarot-flip-card.is-selected .tarot-flip-inner {
+  box-shadow: 0 0 0 2.5px #f3cf7a, 0 0 26px rgba(243, 207, 122, 0.45);
+}
+
+.tarot-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.58);
+}
+
+.tarot-flip-face.is-front {
+  transform: rotateY(180deg);
+}
+
+.tarot-svg-art {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tarot-tap-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 9, 24, 0.88);
+  border: 1px solid rgba(243, 207, 122, 0.55);
+  color: #f3cf7a;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tarot-slot-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.tarot-slot-caption strong {
+  font-size: 13px;
+  color: #ffffff;
+}
+
+.tarot-slot-caption span {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tarot-slot-caption span.is-up {
+  color: #6cf0a0;
+}
+
+.tarot-slot-caption span.is-rev {
+  color: #ff8a80;
+}
+
+/* YES / NO ORACLE BANNER */
+.tarot-yesno-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: linear-gradient(135deg, rgba(24, 18, 42, 0.94), rgba(14, 19, 26, 0.94));
+}
+
+.tarot-yesno-meter {
+  min-width: 128px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.tarot-yesno-meter strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.tarot-yesno-meter span {
+  font-size: 11px;
+  color: #9ba8b0;
+}
+
+/* DETAILED CARD READING PANEL */
+.tarot-detail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tarot-detail-layout {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.tarot-detail-art-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tarot-detail-art-frame {
+  width: 205px;
+  height: 338px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+}
+
+.tarot-detail-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tarot-meta-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cfd8d4;
+}
+
+.tarot-detail-text-col {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.tarot-detail-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tarot-pos-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(243, 207, 122, 0.14);
+  border: 1px solid rgba(243, 207, 122, 0.36);
+  color: #f3cf7a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.tarot-card-heading {
+  margin: 5px 0 2px;
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.tarot-card-vi-sub {
+  font-size: 14px;
+  font-weight: 600;
+  color: #ce93d8;
+}
+
+.tarot-orient-badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tarot-orient-badge.is-up {
+  background: rgba(34, 226, 80, 0.16);
+  border: 1px solid rgba(75, 240, 112, 0.55);
+  color: #6cf0a0;
+}
+
+.tarot-orient-badge.is-rev {
+  background: rgba(255, 82, 82, 0.16);
+  border: 1px solid rgba(255, 138, 128, 0.55);
+  color: #ffab91;
+}
+
+.tarot-keyword-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tarot-kw-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(154, 92, 245, 0.16);
+  border: 1px solid rgba(206, 147, 216, 0.34);
+  color: #ecd9ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tarot-kw-chip.is-rev {
+  background: rgba(255, 107, 107, 0.14);
+  border-color: rgba(255, 138, 128, 0.34);
+  color: #ffcdd2;
+}
+
+.tarot-meaning-main {
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tarot-meaning-main.is-active-box {
+  border-color: rgba(243, 207, 122, 0.55);
+  background: rgba(243, 207, 122, 0.06);
+}
+
+.tarot-meaning-main strong {
+  display: block;
+  font-size: 13px;
+  color: #f3cf7a;
+  margin-bottom: 5px;
+}
+
+.tarot-meaning-main p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #eef2f0;
+}
+
+.tarot-aspects-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tarot-aspect-box {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.tarot-aspect-box.is-highlight {
+  background: rgba(34, 226, 80, 0.08);
+  border-color: rgba(75, 240, 112, 0.42);
+}
+
+.tarot-aspect-box strong {
+  display: block;
+  font-size: 12.5px;
+  color: #e6f2ec;
+  margin-bottom: 5px;
+}
+
+.tarot-aspect-box p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #b7c3be;
+}
+
+.tarot-advice-box {
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(243, 207, 122, 0.12), rgba(142, 68, 173, 0.14));
+  border: 1px solid rgba(243, 207, 122, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tarot-advice-box strong {
+  color: #f3cf7a;
+  font-size: 13px;
+}
+
+.tarot-advice-box p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #fffdf7;
+}
+
+.tarot-affirmation-line {
+  padding-top: 7px;
+  border-top: 1px dashed rgba(243, 207, 122, 0.28);
+  font-size: 13px;
+  color: #e6d4ff;
+}
+
+/* SYNTHESIS CARD */
+.tarot-synthesis-card {
+  background: linear-gradient(135deg, rgba(26, 17, 46, 0.94), rgba(14, 24, 20, 0.94));
+  border-color: rgba(243, 207, 122, 0.38);
+}
+
+.tarot-synthesis-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.tarot-elem-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tarot-elem-chip {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #778580;
+}
+
+.tarot-elem-chip.is-present {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tarot-synthesis-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #e7eee9;
+}
+
+.tarot-synthesis-footer {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: rgba(34, 226, 80, 0.1);
+  border: 1px solid rgba(75, 240, 112, 0.32);
+  font-size: 13.5px;
+  color: #e8fced;
+}
+
+/* HISTORY JOURNAL */
+.tarot-empty-box {
+  padding: 44px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #9ba8a3;
+}
+
+.tarot-empty-box strong {
+  color: #f3f6f4;
+  font-size: 15px;
+}
+
+.tarot-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tarot-history-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.tarot-history-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tarot-history-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.tarot-history-q {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.tarot-history-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tarot-history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tarot-hist-card-pill {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(154, 92, 245, 0.14);
+  border: 1px solid rgba(206, 147, 216, 0.3);
+  font-size: 12px;
+  color: #efe3ff;
+}
+
+.tarot-hist-card-pill.is-rev {
+  background: rgba(255, 107, 107, 0.14);
+  border-color: rgba(255, 138, 128, 0.35);
+  color: #ffcdd2;
+}
+
+.tarot-history-expanded {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tarot-history-mini-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.tarot-history-mini-item {
+  display: flex;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tarot-mini-svg-box {
+  width: 58px;
+  height: 96px;
+  flex-shrink: 0;
+}
+
+.tarot-mini-item-text strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: #fff;
+}
+
+.tarot-mini-item-text p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #aebcb6;
+}
+
+/* 78-CARD LIBRARY */
+.tarot-lib-dual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tarot-lib-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.tarot-lib-search {
+  position: relative;
+  width: 280px;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.tarot-lib-search svg {
+  position: absolute;
+  left: 11px;
+  color: #8f9d97;
+  pointer-events: none;
+}
+
+.tarot-lib-search input {
+  padding-left: 32px !important;
+}
+
+.tarot-lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.tarot-lib-tile {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.tarot-lib-tile:hover {
+  transform: translateY(-4px);
+  border-color: rgba(243, 207, 122, 0.55);
+}
+
+.tarot-lib-tile.is-active {
+  border-color: #f3cf7a;
+  box-shadow: 0 0 18px rgba(243, 207, 122, 0.4);
+}
+
+@media (max-width: 1040px) {
+  .tarot-spread-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tarot-spread-stage.is-cross {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tarot-detail-layout {
+    grid-template-columns: 1fr;
+  }
+  .tarot-detail-art-col {
+    align-items: center;
+  }
+  .tarot-aspects-grid,
+  .tarot-lib-dual {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .tarot-spread-grid,
+  .tarot-spread-stage.is-cross {
+    grid-template-columns: 1fr;
+  }
+  .tarot-yesno-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* =============================================================================
+   HUÁYǓ HUB 2.9: WORKSPACE TABS, SONG LYRICS STUDIO & BRAIN-FRIENDLY METHODS
+   ============================================================================= */
+
+.huayu-workspace-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.huayu-ws-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface);
+  color: var(--hy-text);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.huayu-ws-tab:hover {
+  border-color: var(--hy-gold);
+  transform: translateY(-1px);
+}
+
+.huayu-ws-tab.is-active {
+  border-color: var(--hy-primary);
+  background: linear-gradient(135deg, var(--hy-primary-soft), var(--hy-surface));
+  box-shadow: 0 8px 22px rgba(216, 82, 73, 0.18);
+}
+
+.huayu-ws-tab.is-songs.is-active {
+  border-color: #f0c878;
+  background: linear-gradient(135deg, rgba(240, 200, 120, 0.18), var(--hy-surface));
+  box-shadow: 0 8px 22px rgba(240, 200, 120, 0.16);
+}
+
+.huayu-ws-tab.is-methods.is-active {
+  border-color: var(--hy-jade);
+  background: linear-gradient(135deg, rgba(125, 191, 168, 0.18), var(--hy-surface));
+  box-shadow: 0 8px 22px rgba(125, 191, 168, 0.16);
+}
+
+.huayu-ws-tab strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--hy-text);
+}
+
+.huayu-ws-tab span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--hy-muted);
+  margin-top: 2px;
+}
+
+.huayu-ws-badge {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hy-primary);
+  color: #ffffff !important;
+  font-size: 9.5px !important;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  margin: 0 !important;
+}
+
+.huayu-ws-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--hy-gold);
+}
+
+/* SONG LYRICS STUDIO (.hy-song-*) */
+.hy-song-studio {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.hy-song-sidebar {
+  padding: 14px;
+  border-radius: 13px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hy-song-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hy-song-side-head strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--hy-text);
+}
+
+.hy-song-side-head span {
+  font-size: 11.5px;
+  color: var(--hy-muted);
+}
+
+.hy-song-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hy-song-item {
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-text);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hy-song-item:hover {
+  border-color: var(--hy-gold);
+}
+
+.hy-song-item.is-active {
+  border-color: var(--hy-primary);
+  background: var(--hy-primary-soft);
+}
+
+.hy-song-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.hy-song-lvl {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(240, 200, 120, 0.16);
+  border: 1px solid rgba(240, 200, 120, 0.4);
+  color: var(--hy-gold);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.hy-song-done-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(34, 226, 80, 0.15);
+  color: var(--hy-jade);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.hy-song-hanzi-name {
+  display: block;
+  font-size: 16px;
+  color: var(--hy-text);
+}
+
+.hy-song-vi-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hy-gold);
+  margin-top: 2px;
+}
+
+.hy-song-artist {
+  font-size: 11.5px;
+  color: var(--hy-muted);
+  margin-top: 2px;
+}
+
+.hy-song-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hy-song-hero {
+  padding: 18px 20px;
+  border-radius: 13px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hy-song-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hy-song-hero-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.hy-song-bpm {
+  font-size: 11.5px;
+  color: var(--hy-muted);
+  font-weight: 600;
+}
+
+.hy-song-stage-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--hy-text);
+}
+
+.hy-song-stage-vi {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--hy-muted);
+}
+
+.hy-song-stage-pinyin {
+  margin-top: 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--hy-muted);
+}
+
+.hy-song-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.huayu-pill-btn.is-learned {
+  border-color: var(--hy-jade);
+  color: var(--hy-jade);
+  background: rgba(125, 191, 168, 0.14);
+}
+
+.hy-song-why-box {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: var(--hy-surface-2);
+  border: 1px dashed var(--hy-border);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--hy-text);
+}
+
+.hy-song-why-box strong {
+  color: var(--hy-gold);
+}
+
+.hy-song-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+}
+
+.hy-song-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hy-speed-pills,
+.hy-mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--hy-surface-2);
+  border: 1px solid var(--hy-border);
+}
+
+.hy-speed-btn,
+.hy-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hy-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hy-speed-btn:hover,
+.hy-mode-btn:hover {
+  color: var(--hy-text);
+}
+
+.hy-speed-btn.is-active,
+.hy-mode-btn.is-active {
+  background: var(--hy-primary-soft);
+  border-color: var(--hy-primary);
+  color: var(--hy-text);
+}
+
+.hy-tone-legend-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--hy-muted);
+}
+
+.hy-tone-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-weight: 700;
+}
+
+.hy-cloze-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 4-Tone Synesthesia Colors (Dark Zen Mode) */
+.hy-tone-1 {
+  color: #ff7b7b;
+}
+.hy-tone-2 {
+  color: #f6ba5c;
+}
+.hy-tone-3 {
+  color: #5ee691;
+}
+.hy-tone-4 {
+  color: #66b8ff;
+}
+.hy-tone-5 {
+  color: #9ba8a3;
+}
+
+/* Crisp High-Contrast 4-Tone Colors in Light Ancient Paper Mode */
+.huayu-app-root.is-light-mode .hy-tone-1 {
+  color: #c81e1e;
+}
+.huayu-app-root.is-light-mode .hy-tone-2 {
+  color: #b45309;
+}
+.huayu-app-root.is-light-mode .hy-tone-3 {
+  color: #15803d;
+}
+.huayu-app-root.is-light-mode .hy-tone-4 {
+  color: #1d4ed8;
+}
+.huayu-app-root.is-light-mode .hy-tone-5 {
+  color: #57534e;
+}
+
+.hy-lyrics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.hy-lyric-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  transition: all 0.16s ease;
+}
+
+.hy-lyric-row.is-playing {
+  border-color: var(--hy-gold);
+  background: linear-gradient(90deg, rgba(240, 200, 120, 0.15), var(--hy-surface));
+  box-shadow: 0 6px 20px rgba(240, 200, 120, 0.14);
+}
+
+.hy-lyric-row.is-looping {
+  border-color: var(--hy-jade);
+}
+
+.hy-lyric-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--hy-surface-2);
+  border: 1px solid var(--hy-border);
+  color: var(--hy-muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hy-lyric-row.is-playing .hy-lyric-num {
+  background: var(--hy-gold);
+  color: #111;
+  border-color: var(--hy-gold);
+}
+
+.hy-lyric-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hy-lyric-hanzi {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--hy-text);
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+
+.hy-lyric-pinyin {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.hy-lyric-meaning {
+  font-size: 13px;
+  color: var(--hy-muted);
+  line-height: 1.45;
+}
+
+.hy-peek-pinyin-btn {
+  padding: 2px 9px;
+  border-radius: 7px;
+  border: 1px dashed var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.hy-peek-pinyin-btn:hover {
+  border-color: var(--hy-gold);
+  color: var(--hy-text);
+}
+
+.hy-cloze-blank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 4px;
+  padding: 1px 10px;
+  border-radius: 7px;
+  border: 1.5px dashed var(--hy-gold);
+  background: rgba(240, 200, 120, 0.14);
+  color: var(--hy-gold);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: all 0.14s ease;
+}
+
+.hy-cloze-blank.is-revealed {
+  border-style: solid;
+  border-color: var(--hy-jade);
+  background: rgba(125, 191, 168, 0.18);
+  color: var(--hy-jade);
+}
+
+.hy-lyric-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.huayu-card-icon-btn.is-active {
+  border-color: var(--hy-gold);
+  color: var(--hy-gold);
+}
+
+.huayu-card-icon-btn.is-loop-active {
+  border-color: var(--hy-jade);
+  color: var(--hy-jade);
+  background: rgba(125, 191, 168, 0.16);
+}
+
+.hy-song-vocab-section {
+  padding: 16px 18px;
+  border-radius: 13px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+}
+
+.hy-song-vocab-section h4 {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  color: var(--hy-text);
+}
+
+.hy-song-vocab-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.hy-vocab-pill-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-text);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hy-vocab-pill-card:hover {
+  border-color: var(--hy-gold);
+  transform: translateY(-1px);
+}
+
+.hy-vocab-pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--hy-muted);
+}
+
+.hy-vocab-pill-top strong {
+  font-size: 17px;
+  color: var(--hy-text);
+}
+
+.hy-vocab-pill-py {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.hy-vocab-pill-vi {
+  font-size: 12px;
+  color: var(--hy-muted);
+  margin-top: 3px;
+}
+
+/* 8 BRAIN-FRIENDLY METHODS LAB (.hy-methods-*) */
+.hy-methods-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hy-methods-hero {
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(125, 191, 168, 0.14), var(--hy-surface) 55%, rgba(240, 200, 120, 0.1));
+  border: 1px solid var(--hy-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.hy-methods-hero h2 {
+  margin: 5px 0 6px;
+  font-size: 21px;
+  font-weight: 900;
+  color: var(--hy-text);
+}
+
+.hy-methods-hero p {
+  margin: 0;
+  max-width: 720px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--hy-muted);
+}
+
+.hy-methods-hero-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hy-methods-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.hy-method-card {
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hy-method-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hy-method-icon-wrap {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--hy-surface-2);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hy-method-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.hy-method-num {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--hy-muted);
+  margin-top: 2px;
+}
+
+.hy-method-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.hy-method-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hy-primary-soft);
+  border: 1px solid var(--hy-primary);
+  color: var(--hy-primary);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.hy-method-boost {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--hy-jade);
+}
+
+.hy-method-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--hy-text);
+  line-height: 1.35;
+}
+
+.hy-method-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--hy-muted);
+}
+
+.hy-method-science {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--hy-surface-2);
+  border: 1px solid var(--hy-border);
+}
+
+.hy-method-science strong,
+.hy-method-steps strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--hy-gold);
+  margin-bottom: 4px;
+}
+
+.hy-method-science p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--hy-text);
+}
+
+.hy-method-steps ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hy-text);
+}
+
+.hy-method-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(240, 200, 120, 0.12);
+  border: 1px solid rgba(240, 200, 120, 0.35);
+  color: var(--hy-gold);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.hy-method-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--hy-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hy-method-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hy-method-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-text);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hy-method-chip:hover {
+  border-color: var(--hy-gold);
+}
+
+.hy-method-chip.is-studio {
+  border-color: var(--hy-primary);
+  background: var(--hy-primary-soft);
+}
+
+.hy-method-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: var(--hy-jade);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.hy-method-jump-btn:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1080px) {
+  .hy-song-studio,
+  .hy-methods-grid {
+    grid-template-columns: 1fr;
+  }
+  .hy-song-vocab-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .huayu-workspace-tabs {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* HUÁYǓ HUB 2.10: RESEARCH METHODS LIBRARY EXTRAS (.hy-combos-*, .hy-research-*, .hy-status-toggle) */
+.hy-method-progress-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.hy-mp-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  font-size: 12px;
+  color: var(--hy-muted);
+}
+
+.hy-mp-pill strong {
+  color: var(--hy-text);
+}
+
+.hy-mp-pill.is-trying {
+  border-color: rgba(240, 200, 120, 0.45);
+  color: var(--hy-gold);
+}
+
+.hy-mp-pill.is-mastered {
+  border-color: rgba(125, 191, 168, 0.5);
+  color: var(--hy-jade);
+}
+
+.hy-combos-section {
+  padding: 15px 18px;
+  border-radius: 13px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.hy-combos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--hy-gold);
+}
+
+.hy-combos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hy-combo-card {
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+
+.hy-combo-card:hover {
+  border-color: var(--hy-gold);
+  transform: translateY(-1px);
+}
+
+.hy-combo-card.is-active {
+  border-color: var(--hy-jade);
+  background: rgba(125, 191, 168, 0.13);
+  box-shadow: 0 6px 18px rgba(125, 191, 168, 0.16);
+}
+
+.hy-combo-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+}
+
+.hy-combo-target {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--hy-jade);
+}
+
+.hy-combo-sched {
+  font-size: 11.5px;
+  color: var(--hy-gold);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.hy-combo-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--hy-muted);
+  line-height: 1.45;
+}
+
+.hy-methods-filter-bar {
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--hy-surface);
+  border: 1px solid var(--hy-border);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.hy-methods-filter-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hy-methods-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+}
+
+.hy-methods-search-wrap svg:first-child {
+  position: absolute;
+  left: 11px;
+  color: var(--hy-muted);
+  pointer-events: none;
+}
+
+.hy-methods-search-wrap input {
+  width: 100%;
+  padding-left: 33px !important;
+  padding-right: 30px !important;
+}
+
+.hy-search-x {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: var(--hy-muted);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 2px;
+}
+
+.hy-method-card.is-trying {
+  border-color: rgba(240, 200, 120, 0.52);
+}
+
+.hy-method-card.is-mastered {
+  border-color: rgba(125, 191, 168, 0.62);
+}
+
+.hy-evidence-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(125, 191, 168, 0.14);
+  border: 1px solid rgba(125, 191, 168, 0.4);
+  color: var(--hy-jade);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.hy-evidence-pill.is-gold {
+  background: rgba(240, 200, 120, 0.16);
+  border-color: rgba(240, 200, 120, 0.55);
+  color: var(--hy-gold);
+}
+
+.hy-pillar-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hy-surface-2);
+  border: 1px solid var(--hy-border);
+  color: var(--hy-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.hy-status-toggle {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hy-border);
+  background: var(--hy-surface-2);
+  color: var(--hy-muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.hy-status-toggle:hover {
+  border-color: var(--hy-gold);
+  color: var(--hy-text);
+}
+
+.hy-status-toggle.is-trying {
+  background: rgba(240, 200, 120, 0.16);
+  border-color: var(--hy-gold);
+  color: var(--hy-gold);
+}
+
+.hy-status-toggle.is-mastered {
+  background: rgba(125, 191, 168, 0.18);
+  border-color: var(--hy-jade);
+  color: var(--hy-jade);
+}
+
+.hy-method-research-box {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(240, 200, 120, 0.08), var(--hy-surface-2));
+  border: 1px solid rgba(240, 200, 120, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--hy-text);
+}
+
+.hy-research-cite strong,
+.hy-research-finding strong {
+  color: var(--hy-gold);
+}
+
+.hy-research-boost {
+  padding-top: 5px;
+  border-top: 1px dashed var(--hy-border);
+  font-size: 12px;
+  color: var(--hy-muted);
+}
+
+.hy-research-boost span {
+  font-weight: 700;
+  color: var(--hy-jade);
+}
+
+@media (max-width: 1080px) {
+  .hy-combos-grid {
+    grid-template-columns: 1fr;
+  }
 }

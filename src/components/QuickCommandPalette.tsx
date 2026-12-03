@@ -266,6 +266,13 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
               subtitle: 'Quay ngẫu nhiên đỡ phân vân việc nhỏ',
               onSelect: () => onOpenToolsHub('WHEEL'),
             },
+            {
+              id: 'app-tools-tarot',
+              group: 'TAB' as const,
+              title: '🔮 Tiện Ích: Bói Bài Tarot 78 Lá Rider-Waite (Trải Bài 3D & Luận Giải)',
+              subtitle: '6 kiểu trải bài (Ngày mới, Có/Không, 3 lá, Tình yêu, Chữ thập 5 lá), Nhật ký & Thư viện 78 lá',
+              onSelect: () => onOpenToolsHub('TAROT'),
+            },
           ]
         : []),
       ...(onOpenNotesHub

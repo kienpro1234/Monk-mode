@@ -13,6 +13,7 @@ import {
   QrCode,
   Ruler,
   Sigma,
+  Sparkles,
   Wrench,
 } from 'lucide-react';
 import { CurrencyToolState, ToolsHubData, UtilityToolId } from '../types/models';
@@ -27,6 +28,7 @@ import { ScratchpadTextTool } from '../components/tools/ScratchpadTextTool';
 import { QrImageLabTool } from '../components/tools/QrImageLabTool';
 import { ChineseQuickTool } from '../components/tools/ChineseQuickTool';
 import { DecisionWheelTool } from '../components/tools/DecisionWheelTool';
+import { TarotReadingTool } from '../components/tools/TarotReadingTool';
 import { ambientAudioEngine } from '../utils/ambientAudioEngine';
 
 interface ToolsAppViewProps {
@@ -130,6 +132,13 @@ const TOOL_GROUPS: Array<{ title: string; items: ToolNavEntry[] }> = [
         shortDesc: 'Vòng quay ngẫu nhiên, đồng xu & bốc số',
         icon: <Dices size={15} />,
       },
+      {
+        id: 'TAROT',
+        label: 'Bói Bài Tarot 78 Lá',
+        shortDesc: 'Trải bài Rider-Waite 78 lá, lật 3D, luận giải & nhật ký',
+        icon: <Sparkles size={15} />,
+        badge: '78',
+      },
     ],
   },
 ];
@@ -170,7 +179,7 @@ export const ToolsAppView: React.FC<ToolsAppViewProps> = ({
           </div>
           <div>
             <span className="tools-hub-kicker">
-              UTILITY TOOLBOX — 11 TIỆN ÍCH ĐA NĂNG ALL-IN-ONE
+              UTILITY TOOLBOX — 12 TIỆN ÍCH ĐA NĂNG ALL-IN-ONE
             </span>
             <h1>🧰 {activeMeta.label}</h1>
           </div>
@@ -314,6 +323,16 @@ export const ToolsAppView: React.FC<ToolsAppViewProps> = ({
               onChangeOptions={(next) =>
                 onUpdateData((prev) => ({ ...prev, wheelOptions: next }))
               }
+            />
+          )}
+
+          {data.activeToolId === 'TAROT' && (
+            <TarotReadingTool
+              readings={data.tarotReadings || []}
+              onChangeReadings={(next) =>
+                onUpdateData((prev) => ({ ...prev, tarotReadings: next }))
+              }
+              onShowMessage={onShowMessage}
             />
           )}
         </main>

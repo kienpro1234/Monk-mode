@@ -582,7 +582,36 @@ export type UtilityToolId =
   | 'SCRATCHPAD'
   | 'QR_IMAGE'
   | 'CHINESE_TOOLS'
-  | 'WHEEL';
+  | 'WHEEL'
+  | 'TAROT';
+
+export type TarotSpreadId =
+  | 'DAILY'
+  | 'YES_NO'
+  | 'THREE_TIME'
+  | 'DECISION'
+  | 'LOVE'
+  | 'CROSS_FIVE';
+
+export type TarotTopicFocus = 'GENERAL' | 'LOVE' | 'CAREER' | 'FINANCE';
+
+export interface UtilityTarotDrawnCard {
+  cardId: string;
+  positionLabel: string;
+  reversed: boolean;
+}
+
+export interface UtilityTarotReading {
+  id: string;
+  timestamp: number;
+  spreadId: TarotSpreadId;
+  spreadTitle: string;
+  topic: TarotTopicFocus;
+  question: string;
+  cards: UtilityTarotDrawnCard[];
+  summary: string;
+  personalNote?: string;
+}
 
 export interface UtilityCalcHistoryItem {
   id: string;
@@ -633,6 +662,7 @@ export interface ToolsHubData {
   chineseVocabNotes?: UtilityChineseVocabItem[];
   wheelOptions?: string[];
   wheelPresets?: UtilityWheelPreset[];
+  tarotReadings?: UtilityTarotReading[];
 }
 
 export type VaultItemCategory = 'LOGIN' | 'CARD' | 'API_KEY' | 'SECURE_NOTE';
@@ -755,6 +785,8 @@ export interface NotesHubData {
 
 export type HuayuCategoryId =
   | 'all'
+  | 'music'
+  | 'brainhack'
   | 'listening'
   | 'speaking'
   | 'reading'
@@ -781,10 +813,46 @@ export interface HuayuResourceItem {
   createdAt?: number;
 }
 
+export interface HuayuSongLine {
+  hanzi: string;
+  pinyin: string;
+  meaning: string;
+  clozeTarget?: string; // Key phrase blanked out in Cloze Quiz mode
+}
+
+export interface HuayuSongVocab {
+  hanzi: string;
+  pinyin: string;
+  meaning: string;
+  note?: string;
+}
+
+export interface HuayuSongItem {
+  id: string;
+  titleHanzi: string;
+  titlePinyin: string;
+  titleVi: string;
+  artist: string;
+  level: Exclude<HuayuLevel, 'all'>;
+  bpmFeel: string;
+  moodTags: string[];
+  youtubeUrl: string;
+  whyGreat: string;
+  lines: HuayuSongLine[];
+  vocab: HuayuSongVocab[];
+  isCustom?: boolean;
+  createdAt?: number;
+}
+
+export type HuayuMethodStatus = 'TRYING' | 'MASTERED';
+
 export interface HuayuHubData {
   favorites: string[];
   customResources: HuayuResourceItem[];
   themeMode?: 'dark' | 'light';
+  customSongs?: HuayuSongItem[];
+  learnedSongIds?: string[];
+  methodStatuses?: Record<string, HuayuMethodStatus>;
 }
 
 export type FinanceWalletType =

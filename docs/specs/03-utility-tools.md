@@ -1,20 +1,20 @@
-# 🧰 ĐẶC TẢ MINI-APP #3: TRẠM TIỆN ÍCH ĐA NĂNG — UTILITY TOOLBOX (11 IN 1)
+# 🧰 ĐẶC TẢ MINI-APP #3: TRẠM TIỆN ÍCH ĐA NĂNG — UTILITY TOOLBOX (12 IN 1)
 
-> **Mã Mini-App:** `TOOLS` | **Phím tắt:** `Alt + 3` | **Phiên bản:** `v2.7.1`  
-> **Cập nhật lần cuối:** `2026-11-29`  
-> **Dữ liệu chính (`MonkDatabaseSchema`):** `toolsHub` (`activeToolId`, `currency`, `calcHistory`, `countdowns`, `scratchpads`, `activeScratchpadId`, `chineseVocabNotes`, `wheelOptions`, `wheelPresets`)  
-> **File nguồn chính:** `src/views/ToolsAppView.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/CurrencyFlags.tsx`, `src/components/tools/SmartNumberInput.tsx`, `src/components/tools/*.tsx`, `src/services/currencyEngine.ts`, `src/services/proCalcEngine.ts`, `src/services/vietLunarCalendar.ts`, `src/services/qrCodeEngine.ts`, `src/services/chineseQuickEngine.ts`, `src/utils/ambientAudioEngine.ts`
+> **Mã Mini-App:** `TOOLS` | **Phím tắt:** `Alt + 3` | **Phiên bản:** `v2.8.0`  
+> **Cập nhật lần cuối:** `2026-12-02`  
+> **Dữ liệu chính (`MonkDatabaseSchema`):** `toolsHub` (`activeToolId`, `currency`, `calcHistory`, `countdowns`, `scratchpads`, `activeScratchpadId`, `chineseVocabNotes`, `wheelOptions`, `wheelPresets`, `tarotReadings`)  
+> **File nguồn chính:** `src/views/ToolsAppView.tsx`, `src/components/CurrencyConverterTool.tsx`, `src/components/CurrencyFlags.tsx`, `src/components/tools/SmartNumberInput.tsx`, `src/components/tools/TarotReadingTool.tsx`, `src/components/tools/TarotCardArt.tsx`, `src/components/tools/*.tsx`, `src/services/currencyEngine.ts`, `src/services/proCalcEngine.ts`, `src/services/vietLunarCalendar.ts`, `src/services/qrCodeEngine.ts`, `src/services/chineseQuickEngine.ts`, `src/services/tarotEngine.ts`, `src/utils/ambientAudioEngine.ts`
 
 ---
 
 ## 1. Mục Đích & Vai Trò
-**Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt + 3`)** là tổ hợp **11 công cụ thiết thực All-in-One** phục vụ trực tiếp đời sống, toán học/khoa học, năng suất tập trung, sức khỏe, sáng tạo nội dung và học Tiếng Trung — chạy ưu tiên offline cục bộ, không quảng cáo, tích hợp phím nhảy nhanh qua `Ctrl + K`.
+**Trạm Tiện Ích Đa Năng (`TOOLS`, `Alt + 3`)** là tổ hợp **12 công cụ thiết thực All-in-One** phục vụ trực tiếp đời sống, toán học/khoa học, năng suất tập trung, sức khỏe, sáng tạo nội dung, học Tiếng Trung và chiêm nghiệm Tarot — chạy ưu tiên offline cục bộ, không quảng cáo, tích hợp phím nhảy nhanh qua `Ctrl + K`.
 
-- **Chuẩn bộ nhập số & tiền tệ thông minh (`SmartNumberInput`) áp dụng đồng nhất toàn bộ 11 tiện ích:** tự loại bỏ hoàn toàn lỗi số `0` dư ở đầu (`003000000`, `07`), tự động tách dấu phẩy hàng nghìn theo thời gian thực (`12,000,000`) có giữ vị trí con trỏ gõ, tích hợp nút bấm nhanh **`000` (Nghìn)** và **`000000` (Triệu)** kèm đọc số tiền Việt trực tiếp (`≈ 12 triệu đồng`).
+- **Chuẩn bộ nhập số & tiền tệ thông minh (`SmartNumberInput`) áp dụng đồng nhất toàn bộ 12 tiện ích:** tự loại bỏ hoàn toàn lỗi số `0` dư ở đầu (`003000000`, `07`), tự động tách dấu phẩy hàng nghìn theo thời gian thực (`12,000,000`) có giữ vị trí con trỏ gõ, tích hợp nút bấm nhanh **`000` (Nghìn)** và **`000000` (Triệu)** kèm đọc số tiền Việt trực tiếp (`≈ 12 triệu đồng`).
 
 ---
 
-## 2. Danh Sách 11 Tiện Ích Tích Hợp (4 Khu Vực Sidebar)
+## 2. Danh Sách 12 Tiện Ích Tích Hợp (4 Khu Vực Sidebar)
 
 ### ⭐ Công Cụ Cốt Lõi
 1. **💱 Chuyển Đổi Tiền Tệ & Biểu Đồ Tỷ Giá (`CURRENCY`)**:
@@ -60,12 +60,18 @@
 9. **🇨🇳 Tiện Ích Chữ Hán Nhanh (`CHINESE_TOOLS`)**:
    - Chuyển đổi 2 chiều **Giản thể ↔ Phồn thể** (phủ dày nhóm chữ HSK 1–6), đếm tổng chữ Hán thực & chữ không trùng.
    - Tách từng câu kèm nút **🔊 Đọc phát âm `zh-CN`** chỉnh tốc độ (`0.65x / 0.85x / 1.0x`), bảng tần suất chữ Hán bấm 1 chạm lưu vào **Sổ từ vựng chưa biết** (lưu bền vững vào DB + Copy TSV nhập Anki/Quizlet/Excel).
-10. **🎲 Vòng Quay Quyết Định (`WHEEL`)**:
+11. **🎲 Vòng Quay Quyết Định (`WHEEL`)**:
     - Vòng quay SVG vật lý giảm tốc mượt kèm tiếng gõ mõ qua từng ô, 4 bộ mẫu nhanh, tùy chọn loại mục đã trúng, lưu danh sách riêng + **Tung đồng xu & Bốc số ngẫu nhiên**.
+12. **🔮 Bói Bài Tarot 78 Lá Rider-Waite (`TAROT`)**:
+    - Đủ trọn bộ **78 lá bài Tarot chuẩn Rider-Waite 100% offline** (22 Ẩn Chính + 56 Ẩn Phụ 4 bộ Gậy/Cốc/Kiếm/Tiền) kèm **tranh bài SVG thiên văn mạ vàng riêng cho từng lá**, hỗ trợ Lá Xuôi & Lá Ngược (`180°`).
+    - **6 kiểu trải bài kinh điển**: *Thông Điệp Hôm Nay (1 lá)*, *Bói Có / Không (Yes–No Oracle)*, *Quá Khứ – Hiện Tại – Tương Lai (3 lá)*, *Vấn Đề – Trở Ngại – Lời Khuyên (3 lá)*, *Tình Yêu & Kết Nối (3 lá)* và *Chữ Thập Định Mệnh (5 lá)*.
+    - Trải nghiệm xào bài (`crypto.getRandomValues` Fisher-Yates), tự tay rút trên **quạt bài úp**, hiệu ứng **lật bài 3D**, luận giải chi tiết 4 khía cạnh (*Tổng quan, Tình cảm, Công việc & Học tập, Tài chính*), lời khuyên, khẳng định & **Tổng hợp Luận Giải Thông Minh** theo nguyên tố.
+    - **📖 Nhật Ký Trải Bài** lưu bền vững vào DB (`tarotReadings`) có ô ghi chú chiêm nghiệm đối chiếu thực tế + **📚 Thư Viện Tra Cứu 78 Lá Bài** có tìm kiếm & xem Xuôi/Ngược.
 
 ---
 
 ## 3. Lịch Sử Phiên Bản Mini-App
+- **`v2.8.0` (2026-12-02)**: Bổ sung **🔮 Bói Bài Tarot 78 Lá Rider-Waite (`TAROT`)** — trọn bộ 78 lá SVG vẽ riêng (22 Ẩn Chính + 56 Ẩn Phụ), 6 kiểu trải bài kinh điển, quạt bài úp chạm rút theo trực giác, lật bài 3D, luận giải 4 khía cạnh + tổng hợp nguyên tố, Nhật ký trải bài lưu DB và Thư viện tra cứu 78 lá.
 - **`v2.7.1` (2026-11-29)**: Chuẩn hóa toàn bộ bộ nhập số & tiền tệ qua `SmartNumberInput` — triệt tiêu lỗi số `0` đầu (`003000000`, `07`), tự động tách dấu phẩy hàng nghìn sống (`12,000,000`) và bổ sung nút bấm nhanh **`000`** / **`000000`** trên Máy tính VIP, Chuyển đổi tiền tệ, Bộ tính nhanh đời sống & VietQR.
 - **`v2.7.0` (2026-11-29)**: Bổ sung **🧮 Máy Tính Khoa Học & Đa Năng VIP (`PRO_CALC`)** gồm 4 chế độ Pro (Khoa học Casio `S⇔D` + Lịch sử có ghi chú, Giải PT bậc 2–3 & Hệ 2–3 ẩn, Lập trình viên `BigInt` HEX/BIN/Bit Flipper, Vẽ đồ thị `y = f(x)` & Thống kê).
 - **`v2.6.1` (2026-11-29)**: Nâng cấp toàn diện **Lịch Vạn Niên** với Mệnh ngày (60 Nạp Âm), Ngày Hoàng/Hắc Đạo, 6 Giờ Hoàng Đạo, Tuổi xung, Tam hợp/Lục hợp, Hướng Hỷ/Tài Thần, 24 Tiết khí, ô lịch hiển thị Can Chi & lễ trực tiếp, cập nhật đủ 12 ngày nghỉ lễ 2026 (gồm 24/11 Ngày Văn hóa VN) và danh sách sự kiện trong tháng.

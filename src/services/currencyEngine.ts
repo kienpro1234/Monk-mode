@@ -206,6 +206,7 @@ const VALID_TOOL_IDS = new Set([
   'QR_IMAGE',
   'CHINESE_TOOLS',
   'WHEEL',
+  'TAROT',
 ]);
 
 export function getLocalIsoDateStr(ms: number = Date.now()): string {
@@ -247,6 +248,7 @@ export function createDefaultToolsHubData(): ToolsHubData {
     chineseVocabNotes: [],
     wheelOptions: ['Cơm tấm', 'Phở bò', 'Bún chả', 'Bánh mì', 'Cơm gà', 'Lẩu / Nướng'],
     wheelPresets: [],
+    tarotReadings: [],
   };
 }
 
@@ -312,6 +314,7 @@ export function normalizeToolsHubData(raw?: ToolsHubData | null): ToolsHubData {
         ? raw.wheelOptions
         : def.wheelOptions,
     wheelPresets: Array.isArray(raw.wheelPresets) ? raw.wheelPresets : [],
+    tarotReadings: Array.isArray(raw.tarotReadings) ? raw.tarotReadings : [],
   };
 }
 

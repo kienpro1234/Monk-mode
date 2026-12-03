@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   Award,
   BookOpen,
+  Brain,
   Compass,
   Copy,
   Download,
@@ -12,6 +15,7 @@ import {
   Map as MapIcon,
   Mic,
   Moon,
+  Music,
   PenTool,
   PlusCircle,
   Search,
@@ -29,7 +33,9 @@ import {
   HuayuCategoryId,
   HuayuHubData,
   HuayuLevel,
+  HuayuMethodStatus,
   HuayuResourceItem,
+  HuayuSongItem,
 } from '../types/models';
 import {
   HUAYU_CATEGORIES,
@@ -37,6 +43,16 @@ import {
   HUAYU_INITIAL_RESOURCES,
   HUAYU_PINYIN_CHART,
 } from '../data/huayuHubData';
+import {
+  HUAYU_BRAIN_METHODS,
+  HUAYU_CURATED_SONGS,
+  HUAYU_METHOD_COMBOS,
+  HUAYU_METHOD_PILLARS,
+  HuayuMethodPillar,
+} from '../data/huayuBrainMethodsData';
+import { HuayuSongStudio } from '../components/HuayuSongStudio';
+
+type HuayuWorkspaceTab = 'RESOURCES' | 'SONGS' | 'METHODS';
 
 interface HuayuHubViewProps {
   data: HuayuHubData;
@@ -54,6 +70,10 @@ const LEVEL_LABELS: Record<HuayuLevel, string> = {
 
 function renderCategoryIcon(catId: HuayuCategoryId, size: number = 15) {
   switch (catId) {
+    case 'music':
+      return <Music size={size} />;
+    case 'brainhack':
+      return <Brain size={size} />;
     case 'listening':
       return <Headphones size={size} />;
     case 'speaking':
@@ -81,10 +101,17 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
   onStartStudyPomodoro,
   onShowMessage,
 }) => {
+  const [workspaceTab, setWorkspaceTab] = useState<HuayuWorkspaceTab>('RESOURCES');
   const [activeCategory, setActiveCategory] = useState<HuayuCategoryId>('all');
   const [activeLevel, setActiveLevel] = useState<HuayuLevel>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+
+  // Methods Research Library Filters
+  const [methodPillar, setMethodPillar] = useState<HuayuMethodPillar | 'ALL'>('ALL');
+  const [methodSearch, setMethodSearch] = useState('');
+  const [methodStatusFilter, setMethodStatusFilter] = useState<'ALL' | 'TRYING' | 'MASTERED'>('ALL');
+  const [activeComboId, setActiveComboId] = useState<string | null>(null);
   const [quoteIdx, setQuoteIdx] = useState(() =>
     Math.floor(Math.random() * HUAYU_DAILY_QUOTES.length)
   );
@@ -251,6 +278,9 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
       exportDate: new Date().toISOString(),
       customResources: data.customResources || [],
       favorites: data.favorites || [],
+      customSongs: data.customSongs || [],
+      learnedSongIds: data.learnedSongIds || [],
+      methodStatuses: data.methodStatuses || {},
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -273,8 +303,14 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
           ? (parsed.customResources as HuayuResourceItem[])
           : null;
         const nextFavs = Array.isArray(parsed.favorites) ? (parsed.favorites as string[]) : null;
-        if (!nextCustom && !nextFavs) {
-          onShowMessage('File JSON không hợp lệ', 'Không tìm thấy danh sách customResources hoặc favorites.', 'danger');
+        const nextSongs = Array.isArray(parsed.customSongs)
+          ? (parsed.customSongs as HuayuSongItem[])
+          : null;
+        const nextLearned = Array.isArray(parsed.learnedSongIds)
+          ? (parsed.learnedSongIds as string[])
+          : null;
+        if (!nextCustom && !nextFavs && !nextSongs) {
+          onShowMessage('File JSON không hợp lệ', 'Không tìm thấy danh sách customResources, favorites hoặc customSongs.', 'danger');
           return;
         }
         onUpdateData((prev) => {
@@ -285,16 +321,30 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
           const mergedFavs = nextFavs
             ? Array.from(new Set([...(prev.favorites || []), ...nextFavs]))
             : prev.favorites || [];
+          const existingSongIds = new Set((prev.customSongs || []).map((s) => s.id));
+          const mergedSongs = nextSongs
+            ? [...nextSongs.filter((s) => s?.id && !existingSongIds.has(s.id)), ...(prev.customSongs || [])]
+            : prev.customSongs || [];
+          const mergedLearned = nextLearned
+            ? Array.from(new Set([...(prev.learnedSongIds || []), ...nextLearned]))
+            : prev.learnedSongIds || [];
+          const mergedMethods =
+            parsed.methodStatuses && typeof parsed.methodStatuses === 'object'
+              ? { ...(prev.methodStatuses || {}), ...(parsed.methodStatuses as Record<string, HuayuMethodStatus>) }
+              : prev.methodStatuses || {};
           return {
             ...prev,
             customResources: mergedCustom,
             favorites: mergedFavs,
+            customSongs: mergedSongs,
+            learnedSongIds: mergedLearned,
+            methodStatuses: mergedMethods,
           };
         });
         setActiveModal(null);
         onShowMessage(
           '✅ ĐÃ NHẬP DỮ LIỆU HUÁYǓ HUB',
-          'Đã đồng bộ các link cá nhân và mục Đã Lưu ⭐ từ file JSON vào Super App!',
+          'Đã đồng bộ các link cá nhân, bài hát tự thêm và mục Đã Lưu ⭐ từ file JSON vào Super App!',
           'seal'
         );
       } catch {
@@ -304,6 +354,97 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
     reader.readAsText(file);
     e.target.value = '';
   };
+
+  const handleAddCustomSong = useCallback(
+    (song: HuayuSongItem) => {
+      onUpdateData((prev) => ({
+        ...prev,
+        customSongs: [song, ...(prev.customSongs || [])],
+      }));
+    },
+    [onUpdateData]
+  );
+
+  const handleDeleteCustomSong = useCallback(
+    (songId: string) => {
+      onUpdateData((prev) => ({
+        ...prev,
+        customSongs: (prev.customSongs || []).filter((s) => s.id !== songId),
+        learnedSongIds: (prev.learnedSongIds || []).filter((id) => id !== songId),
+      }));
+      onShowMessage('🗑️ ĐÃ XÓA BÀI HÁT CÁ NHÂN', 'Đã xóa bài hát khỏi Phòng Hát & Học.', 'info');
+    },
+    [onUpdateData, onShowMessage]
+  );
+
+  const handleToggleLearnedSong = useCallback(
+    (songId: string) => {
+      onUpdateData((prev) => {
+        const cur = new Set(prev.learnedSongIds || []);
+        if (cur.has(songId)) cur.delete(songId);
+        else cur.add(songId);
+        return { ...prev, learnedSongIds: Array.from(cur) };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const handleCycleMethodStatus = useCallback(
+    (methodId: string) => {
+      onUpdateData((prev) => {
+        const nextMap: Record<string, HuayuMethodStatus> = { ...(prev.methodStatuses || {}) };
+        const cur = nextMap[methodId];
+        if (!cur) nextMap[methodId] = 'TRYING';
+        else if (cur === 'TRYING') nextMap[methodId] = 'MASTERED';
+        else delete nextMap[methodId];
+        return { ...prev, methodStatuses: nextMap };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const methodStatusMap = data.methodStatuses || {};
+
+  const methodStats = useMemo(() => {
+    let trying = 0;
+    let mastered = 0;
+    const byPillar: Record<string, number> = { ALL: HUAYU_BRAIN_METHODS.length };
+    for (const m of HUAYU_BRAIN_METHODS) {
+      byPillar[m.pillar] = (byPillar[m.pillar] || 0) + 1;
+      const st = methodStatusMap[m.id];
+      if (st === 'TRYING') trying++;
+      else if (st === 'MASTERED') mastered++;
+    }
+    return { trying, mastered, byPillar };
+  }, [methodStatusMap]);
+
+  const filteredMethods = useMemo(() => {
+    const q = methodSearch.trim().toLowerCase();
+    const activeCombo = activeComboId
+      ? HUAYU_METHOD_COMBOS.find((c) => c.id === activeComboId)
+      : null;
+    const comboSet = activeCombo ? new Set(activeCombo.methodIds) : null;
+
+    return HUAYU_BRAIN_METHODS.filter((m) => {
+      if (comboSet && !comboSet.has(m.id)) return false;
+      if (methodPillar !== 'ALL' && m.pillar !== methodPillar) return false;
+      if (methodStatusFilter !== 'ALL' && methodStatusMap[m.id] !== methodStatusFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${m.title} ${m.subtitle} ${m.researchCitation} ${m.empiricalResult} ${m.brainScience} ${m.bestFor} ${m.badge}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [methodPillar, methodSearch, methodStatusFilter, activeComboId, methodStatusMap]);
+
+  const resourceById = useMemo(
+    () => Object.fromEntries(allResources.map((r) => [r.id, r])),
+    [allResources]
+  );
+
+  const totalSongCount = HUAYU_CURATED_SONGS.length + (data.customSongs?.length || 0);
 
   const currentQuote = HUAYU_DAILY_QUOTES[quoteIdx % HUAYU_DAILY_QUOTES.length];
 
@@ -366,8 +507,399 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
         </div>
       </header>
 
-      {/* HERO BANNER */}
-      <section className="huayu-hero-banner">
+      {/* PRIMARY WORKSPACE SWITCHER (Resources • Song Lyrics Studio • Brain-Friendly Methods) */}
+      <nav className="huayu-workspace-tabs" aria-label="Không gian học Huáyǔ Hub">
+        <button
+          type="button"
+          className={`huayu-ws-tab ${workspaceTab === 'RESOURCES' ? 'is-active' : ''}`}
+          onClick={() => setWorkspaceTab('RESOURCES')}
+        >
+          <Compass size={16} />
+          <div>
+            <strong>🌐 Kho Tài Nguyên ({allResources.length})</strong>
+            <span>Nhạc/Phim, Học Độc Lạ, Nghe–Nói–Đọc–HSK</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`huayu-ws-tab is-songs ${workspaceTab === 'SONGS' ? 'is-active' : ''}`}
+          onClick={() => setWorkspaceTab('SONGS')}
+        >
+          <Music size={16} />
+          <div>
+            <strong>🎤 Phòng Hát &amp; Học ({totalSongCount} bài)</strong>
+            <span>Hát theo lời, tô màu thanh điệu, đục lỗ đoán chữ</span>
+          </div>
+          <span className="huayu-ws-badge">MỚI</span>
+        </button>
+
+        <button
+          type="button"
+          className={`huayu-ws-tab is-methods ${workspaceTab === 'METHODS' ? 'is-active' : ''}`}
+          onClick={() => setWorkspaceTab('METHODS')}
+        >
+          <Brain size={16} />
+          <div>
+            <strong>📚 Phương Pháp Khoa Học ({HUAYU_BRAIN_METHODS.length})</strong>
+            <span>Tổng hợp phương pháp học hiệu quả nhất đã được nghiên cứu</span>
+          </div>
+          <span className="huayu-ws-badge">NGHIÊN CỨU</span>
+        </button>
+      </nav>
+
+      {/* =====================================================================
+          WORKSPACE 2: INTERACTIVE SONG LYRICS STUDIO
+          ===================================================================== */}
+      {workspaceTab === 'SONGS' && (
+        <HuayuSongStudio
+          customSongs={data.customSongs || []}
+          learnedSongIds={data.learnedSongIds || []}
+          onAddCustomSong={handleAddCustomSong}
+          onDeleteCustomSong={handleDeleteCustomSong}
+          onToggleLearnedSong={handleToggleLearnedSong}
+          onStartStudyPomodoro={onStartStudyPomodoro}
+          onShowMessage={onShowMessage}
+        />
+      )}
+
+      {/* =====================================================================
+          WORKSPACE 3: RESEARCH-BACKED LANGUAGE LEARNING METHODS ENCYCLOPEDIA
+          ===================================================================== */}
+      {workspaceTab === 'METHODS' && (
+        <section className="hy-methods-lab">
+          <div className="hy-methods-hero">
+            <div>
+              <span className="huayu-ws-kicker">
+                🔬 KHOA HỌC NHẬN THỨC &amp; THỤ ĐẮC NGÔN NGỮ THỨ HAI (SLA) • 16 PHƯƠNG PHÁP THỰC NGHIỆM
+              </span>
+              <h2>Tổng Hợp Phương Pháp Học Ngoại Ngữ Hiệu Quả Nhất Đã Được Nghiên Cứu</h2>
+              <p>
+                Kho tổng hợp các phương pháp học ngoại ngữ đã được giới khoa học thần kinh, tâm lý
+                học nhận thức và ngôn ngữ học thực nghiệm chứng minh hiệu quả thật sự (áp dụng tốt
+                cho <strong>Tiếng Trung</strong> lẫn <strong>mọi ngoại ngữ khác</strong>). Lúc rảnh
+                bạn cứ vào đây đọc, chọn thử từng phương pháp và đánh dấu xem cách nào hợp não mình
+                nhất!
+              </p>
+              <div className="hy-method-progress-pills">
+                <span className="hy-mp-pill">📚 Tổng kho: <strong>{HUAYU_BRAIN_METHODS.length}</strong> phương pháp</span>
+                <span className="hy-mp-pill is-trying">🔥 Đang áp dụng thử: <strong>{methodStats.trying}</strong></span>
+                <span className="hy-mp-pill is-mastered">✅ Hợp với tôi: <strong>{methodStats.mastered}</strong></span>
+              </div>
+            </div>
+            <div className="hy-methods-hero-btns">
+              <button
+                type="button"
+                className="huayu-pill-btn is-primary"
+                onClick={() => setWorkspaceTab('SONGS')}
+              >
+                <Music size={15} />
+                <span>Thực hành Phòng Hát &amp; Học</span>
+              </button>
+              <button
+                type="button"
+                className="huayu-pill-btn"
+                onClick={() => {
+                  setActiveCategory('music');
+                  setOnlyFavorites(false);
+                  setWorkspaceTab('RESOURCES');
+                }}
+              >
+                <span>🎵 Web Học Qua Nhạc &amp; Phim</span>
+              </button>
+              <button
+                type="button"
+                className="huayu-pill-btn"
+                onClick={() => {
+                  setActiveCategory('brainhack');
+                  setOnlyFavorites(false);
+                  setWorkspaceTab('RESOURCES');
+                }}
+              >
+                <span>🧠 Web Thân Thiện Não Bộ</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3 PROVEN STUDY COMBOS */}
+          <div className="hy-combos-section">
+            <div className="hy-combos-head">
+              <strong>🎯 3 Combo Ghép Phương Pháp Thực Chiến (bấm vào 1 combo để lọc nhanh các phương pháp trong combo đó)</strong>
+              {activeComboId && (
+                <button
+                  type="button"
+                  className="hy-speed-btn is-active"
+                  onClick={() => setActiveComboId(null)}
+                >
+                  ✕ Hiện lại tất cả 16 phương pháp
+                </button>
+              )}
+            </div>
+            <div className="hy-combos-grid">
+              {HUAYU_METHOD_COMBOS.map((combo) => {
+                const isSelected = activeComboId === combo.id;
+                return (
+                  <button
+                    key={combo.id}
+                    type="button"
+                    className={`hy-combo-card ${isSelected ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setActiveComboId((cur) => (cur === combo.id ? null : combo.id));
+                      setMethodPillar('ALL');
+                      setMethodStatusFilter('ALL');
+                    }}
+                  >
+                    <div className="hy-combo-top">
+                      <span>{combo.icon}</span>
+                      <strong>{combo.title}</strong>
+                    </div>
+                    <div className="hy-combo-target">{combo.target}</div>
+                    <div className="hy-combo-sched">⏱️ {combo.schedule}</div>
+                    <p>{combo.whyWorks}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* PILLAR FILTERS + SEARCH + PERSONAL STATUS FILTER */}
+          <div className="hy-methods-filter-bar">
+            <div className="huayu-category-tabs">
+              {HUAYU_METHOD_PILLARS.map((pl) => (
+                <button
+                  key={pl.id}
+                  type="button"
+                  className={`huayu-cat-tab ${methodPillar === pl.id && !activeComboId ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setActiveComboId(null);
+                    setMethodPillar(pl.id);
+                  }}
+                  title={pl.shortDesc}
+                >
+                  <span>{pl.icon}</span>
+                  <span>{pl.label}</span>
+                  <span className="huayu-cat-badge">{methodStats.byPillar[pl.id] || 0}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="hy-methods-filter-row2">
+              <div className="hy-methods-search-wrap">
+                <Search size={14} />
+                <input
+                  type="text"
+                  className="zen-input"
+                  placeholder="Tìm phương pháp, tác giả (Krashen, Ebbinghaus, Nation, Shadowing, giấc ngủ...)"
+                  value={methodSearch}
+                  onChange={(e) => setMethodSearch(e.target.value)}
+                />
+                {methodSearch && (
+                  <button
+                    type="button"
+                    className="hy-search-x"
+                    onClick={() => setMethodSearch('')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="hy-mode-pills">
+                <button
+                  type="button"
+                  className={`hy-mode-btn ${methodStatusFilter === 'ALL' ? 'is-active' : ''}`}
+                  onClick={() => setMethodStatusFilter('ALL')}
+                >
+                  Tất cả ({HUAYU_BRAIN_METHODS.length})
+                </button>
+                <button
+                  type="button"
+                  className={`hy-mode-btn ${methodStatusFilter === 'TRYING' ? 'is-active' : ''}`}
+                  onClick={() => setMethodStatusFilter('TRYING')}
+                >
+                  🔥 Đang áp dụng ({methodStats.trying})
+                </button>
+                <button
+                  type="button"
+                  className={`hy-mode-btn ${methodStatusFilter === 'MASTERED' ? 'is-active' : ''}`}
+                  onClick={() => setMethodStatusFilter('MASTERED')}
+                >
+                  ✅ Hợp với tôi ({methodStats.mastered})
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {filteredMethods.length === 0 ? (
+            <div className="huayu-empty-state">
+              <div style={{ fontSize: 38, marginBottom: 8 }}>🔬</div>
+              <h3>Không có phương pháp nào khớp bộ lọc hiện tại</h3>
+              <p>Hãy xóa từ khóa tìm kiếm hoặc bấm xem lại tất cả 16 phương pháp nghiên cứu.</p>
+              <button
+                type="button"
+                className="huayu-pill-btn is-primary"
+                style={{ marginTop: 12 }}
+                onClick={() => {
+                  setMethodPillar('ALL');
+                  setMethodSearch('');
+                  setMethodStatusFilter('ALL');
+                  setActiveComboId(null);
+                }}
+              >
+                Xem tất cả 16 phương pháp
+              </button>
+            </div>
+          ) : (
+            <div className="hy-methods-grid">
+              {filteredMethods.map((method) => {
+                const globalIdx = HUAYU_BRAIN_METHODS.findIndex((x) => x.id === method.id);
+                const pillarMeta = HUAYU_METHOD_PILLARS.find((p) => p.id === method.pillar);
+                const st = methodStatusMap[method.id];
+
+                return (
+                  <article
+                    key={method.id}
+                    className={`hy-method-card ${
+                      st === 'MASTERED' ? 'is-mastered' : st === 'TRYING' ? 'is-trying' : ''
+                    }`}
+                  >
+                    <div className="hy-method-top">
+                      <div className="hy-method-icon-wrap">
+                        <span className="hy-method-icon">{method.icon}</span>
+                        <span className="hy-method-num">#{globalIdx + 1}</span>
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="hy-method-badges">
+                          <span
+                            className={`hy-evidence-pill ${
+                              method.evidenceLevel === 'GOLD' ? 'is-gold' : ''
+                            }`}
+                          >
+                            {method.evidenceLevel === 'GOLD'
+                              ? '🏆 Bằng chứng Vàng'
+                              : '⭐ Thực nghiệm xác nhận'}
+                          </span>
+                          {pillarMeta && (
+                            <span className="hy-pillar-tag">
+                              {pillarMeta.icon} {pillarMeta.label}
+                            </span>
+                          )}
+                          <span className="hy-method-badge">{method.badge}</span>
+                        </div>
+                        <h3 className="hy-method-title">{method.title}</h3>
+                        <p className="hy-method-sub">{method.subtitle}</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`hy-status-toggle ${
+                          st === 'MASTERED' ? 'is-mastered' : st === 'TRYING' ? 'is-trying' : ''
+                        }`}
+                        onClick={() => handleCycleMethodStatus(method.id)}
+                        title="Bấm để chuyển trạng thái theo dõi cá nhân: Chưa thử → Đang áp dụng → Hợp với tôi"
+                      >
+                        {st === 'MASTERED'
+                          ? '✅ Hợp với tôi'
+                          : st === 'TRYING'
+                          ? '🔥 Đang thử'
+                          : '📖 Chưa thử'}
+                      </button>
+                    </div>
+
+                    {/* Research Citation & Empirical Evidence */}
+                    <div className="hy-method-research-box">
+                      <div className="hy-research-cite">
+                        <strong>📖 Nguồn nghiên cứu:</strong> {method.researchCitation}
+                      </div>
+                      <div className="hy-research-finding">
+                        <strong>🔬 Kết quả thực nghiệm:</strong> {method.empiricalResult}
+                      </div>
+                      <div className="hy-research-boost">
+                        ⚡ <span>{method.retentionBoost}</span> • 🎯 Phù hợp: {method.bestFor}
+                      </div>
+                    </div>
+
+                    <div className="hy-method-science">
+                      <strong>🧬 Cơ chế não bộ giải thích vì sao hiệu quả:</strong>
+                      <p>{method.brainScience}</p>
+                    </div>
+
+                    <div className="hy-method-steps">
+                      <strong>🪜 Cách áp dụng thực tế từng bước:</strong>
+                      <ol>
+                        {method.steps.map((stepText, sIdx) => (
+                          <li key={sIdx}>{stepText}</li>
+                        ))}
+                      </ol>
+                    </div>
+
+                    {method.proWarning && (
+                      <div className="hy-method-warning">
+                        <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>{method.proWarning}</span>
+                      </div>
+                    )}
+
+                    <div className="hy-method-footer">
+                      <div className="hy-method-links">
+                        {method.openSongStudio && (
+                          <button
+                            type="button"
+                            className="hy-method-chip is-studio"
+                            onClick={() => setWorkspaceTab('SONGS')}
+                          >
+                            <Music size={12} /> Mở Phòng Hát &amp; Học
+                          </button>
+                        )}
+                        {method.linkedResourceIds.map((rid) => {
+                          const res = resourceById[rid];
+                          if (!res) return null;
+                          return (
+                            <a
+                              key={rid}
+                              href={res.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hy-method-chip"
+                              title={res.desc}
+                            >
+                              <span>{res.title.split('—')[0].split('(')[0].trim()}</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          );
+                        })}
+                      </div>
+
+                      {method.linkedCategory && (
+                        <button
+                          type="button"
+                          className="hy-method-jump-btn"
+                          onClick={() => {
+                            setActiveCategory(method.linkedCategory!);
+                            setOnlyFavorites(false);
+                            setWorkspaceTab('RESOURCES');
+                          }}
+                        >
+                          <span>Xem web liên quan</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =====================================================================
+          WORKSPACE 1: CURATED RESOURCES DIRECTORY (51+ SITES)
+          ===================================================================== */}
+      {workspaceTab === 'RESOURCES' && (
+        <>
+          {/* HERO BANNER */}
+          <section className="huayu-hero-banner">
         <div className="huayu-hero-info">
           <h1 className="huayu-hero-heading">
             Làm Chủ Tiếng Trung Toàn Diện{' '}
@@ -631,6 +1163,8 @@ export const HuayuHubView: React.FC<HuayuHubViewProps> = React.memo(({
             );
           })}
         </section>
+      )}
+        </>
       )}
 
       {/* FOOTER */}
