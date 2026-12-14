@@ -31,6 +31,7 @@ import {
 } from '../services/mountainLaws';
 import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import { ZenModal } from '../components/ZenModal';
 import { RoutineRunnerStep, inferRitualEstimatedMins } from '../components/RoutineRunnerModal';
 
 const WEEKDAY_PILLS: Array<{ day: number; short: string; label: string }> = [
@@ -355,35 +356,52 @@ export const RitualsView: React.FC<RitualsViewProps> = React.memo(({
           </div>
         </div>
 
-        {/* Form to Create a New Ritual Group */}
-        {addingNewGroup && (
-          <div className="inline-add-box" style={{ marginBottom: 18 }}>
-            <div className="inline-add-header">Tạo Nhóm Nghi Thức Thời Điểm Mới:</div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: 10,
-                alignItems: 'start',
-              }}
-            >
+        {/* Clean Modal to Create a New Ritual Group */}
+        <ZenModal
+          isOpen={addingNewGroup}
+          onClose={() => setAddingNewGroup(false)}
+          size="sm"
+          icon="🔥"
+          kicker="NHÓM NGHI THỨC MỚI"
+          title="Tạo Nhóm Nghi Thức Thời Điểm Mới"
+          subtitle="Gom các thói quen cố định theo từng mốc trong ngày (Sáng dậy, Tan làm, Trước khi ngủ...)."
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div>
+              <label className="zen-label">Tên nhóm Nghi Thức *</label>
               <AutoGrowTextarea
                 minRows={1}
-                maxRows={4}
+                maxRows={3}
+                style={{ width: '100%' }}
                 placeholder="VD: 🌙 4. Trước khi đi ngủ..."
                 value={newGroupTitle}
                 onChange={(e) => setNewGroupTitle(e.target.value)}
+                autoFocus
               />
+            </div>
+            <div>
+              <label className="zen-label">Mô tả ngắn (tùy chọn)</label>
               <AutoGrowTextarea
-                minRows={1}
+                minRows={2}
                 maxRows={4}
-                placeholder="Mô tả ngắn (VD: Đọc sách giấy, cất điện thoại...)"
+                style={{ width: '100%' }}
+                placeholder="VD: Đọc sách giấy, cất điện thoại, chuẩn bị đồ ngày mai..."
                 value={newGroupSubtitle}
                 onChange={(e) => setNewGroupSubtitle(e.target.value)}
               />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="zen-btn zen-btn-ghost"
+                onClick={() => setAddingNewGroup(false)}
+              >
+                Hủy
+              </button>
               <button
                 type="button"
                 className="zen-btn zen-btn-seal"
+                disabled={!newGroupTitle.trim()}
                 onClick={() => {
                   if (!newGroupTitle.trim()) return;
                   onPersistDb((prev) => ({
@@ -406,11 +424,11 @@ export const RitualsView: React.FC<RitualsViewProps> = React.memo(({
                   setAddingNewGroup(false);
                 }}
               >
-                <Check size={15} /> Lưu Nhóm
+                <Check size={15} /> Lưu Nhóm Mới
               </button>
             </div>
           </div>
-        )}
+        </ZenModal>
 
         {/* RITUAL NEGLECT RADAR — CHỐNG BỎ SÓT LẶP LẠI TỪNG CHECKBOX */}
         <div

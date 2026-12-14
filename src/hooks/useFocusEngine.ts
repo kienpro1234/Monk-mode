@@ -14,6 +14,42 @@ import { formatDurationHM } from '../components/DurationHMInput';
 
 const TIMER_RECOVERY_STORAGE_KEY = 'LEN_NUI_ACTIVE_TIMER_RECOVERY_V1';
 
+export function computeStrikeAfterFocusMinutes(
+  strike: DailyStrikeTodoEntity,
+  earnedMins: number,
+  endedNowMs: number = Date.now()
+): {
+  updatedStrike: DailyStrikeTodoEntity;
+  autoCompleted: boolean;
+  waitingForProof: boolean;
+} {
+  const safeEarned = Math.max(0, Math.round(earnedMins || 0));
+  const nextCompletedMins = (strike.completedPomodoroMins || 0) + safeEarned;
+  const targetMins = Math.max(1, strike.requiredPomodoroMins || 15);
+  const hasPhoto =
+    Boolean(strike.proofPhotoUri) ||
+    Boolean(strike.proofPhotosList && strike.proofPhotosList.length > 0);
+  const reachedTarget = nextCompletedMins >= targetMins;
+  const alreadyDone = strike.status === 'COMPLETED';
+  const autoCompleted = !alreadyDone && reachedTarget && (!strike.requiresPhoto || hasPhoto);
+  const waitingForProof = !alreadyDone && reachedTarget && Boolean(strike.requiresPhoto && !hasPhoto);
+
+  return {
+    updatedStrike: {
+      ...strike,
+      status: alreadyDone || autoCompleted ? 'COMPLETED' : 'IN_PROGRESS',
+      completedAt: autoCompleted ? endedNowMs : strike.completedAt,
+      completedPomodoroMins: nextCompletedMins,
+      pomodoroSessionsCount: (strike.pomodoroSessionsCount || 0) + (safeEarned > 0 ? 1 : 0),
+      savedPomoSecondsLeft: null,
+      savedPomoTotalSeconds: null,
+      savedPomoSelectedMins: null,
+    },
+    autoCompleted,
+    waitingForProof,
+  };
+}
+
 export function buildFocusSessionLog(
   strike: DailyStrikeTodoEntity,
   durationMins: number,
@@ -34,6 +70,7 @@ export function buildFocusSessionLog(
     activityType: actType,
     goalId: strike.goalId,
     strikeId: strike.id,
+    budgetSubTaskId: strike.budgetSubTaskId,
     title: strike.title,
     source,
   };
@@ -278,10 +315,15 @@ export function useFocusEngine({
   }, [dbLoaded, dbRef]);
 
   const enterFocusModeForStrike = useCallback(
-    (strike: DailyStrikeTodoEntity, autoStart: boolean = false) => {
+    (
+      strike: DailyStrikeTodoEntity,
+      autoStart: boolean = false,
+      overrideDurationMins?: number
+    ) => {
       setInterruptedSession(null);
       setFocusedStrikeId(strike.id);
       const hasSavedPause =
+        !overrideDurationMins &&
         strike.savedPomoSecondsLeft != null &&
         strike.savedPomoTotalSeconds != null &&
         strike.savedPomoSecondsLeft > 0 &&
@@ -289,7 +331,7 @@ export function useFocusEngine({
 
       const mins = hasSavedPause
         ? Math.max(5, strike.savedPomoSelectedMins || Math.round(strike.savedPomoTotalSeconds! / 60))
-        : Math.max(5, strike.requiredPomodoroMins || 25);
+        : Math.max(5, Math.min(180, Math.round(overrideDurationMins || strike.requiredPomodoroMins || 25)));
       const totalSecs = hasSavedPause ? strike.savedPomoTotalSeconds! : mins * 60;
       const leftSecs = hasSavedPause ? strike.savedPomoSecondsLeft! : totalSecs;
 
@@ -640,6 +682,10 @@ export function useFocusEngine({
     );
     handleResetPomoTimer(plannedMins);
     const endedNow = Date.now();
+    const previewResult = completedStrikeSnapshot
+      ? computeStrikeAfterFocusMinutes(completedStrikeSnapshot, earnedMins, endedNow)
+      : null;
+
     persistDb((prev) => {
       const targetStrike = prev.dailyStrikes.find((s) => s.id === focusedStrikeId);
       const nextLogs = targetStrike
@@ -660,23 +706,21 @@ export function useFocusEngine({
         focusSessionLogs: nextLogs,
         dailyStrikes: prev.dailyStrikes.map((s) =>
           s.id === focusedStrikeId
-            ? {
-                ...s,
-                status: s.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS',
-                completedPomodoroMins: (s.completedPomodoroMins || 0) + earnedMins,
-                pomodoroSessionsCount: (s.pomodoroSessionsCount || 0) + 1,
-                savedPomoSecondsLeft: null,
-                savedPomoTotalSeconds: null,
-                savedPomoSelectedMins: null,
-              }
+            ? computeStrikeAfterFocusMinutes(s, earnedMins, endedNow).updatedStrike
             : s
         ),
       };
     });
     startBreakTimer(suggestedBreakMins);
     showSternMessage(
-      '✓ ĐÃ CHỐT HIỆP TẬP TRUNG!',
-      `Đã cộng đúng ${formatDurationHM(earnedMins)} (${earnedMins} phút) thực tế vào Sổ Quỹ Thời Gian & kích hoạt đồng hồ nghỉ phục hồi ${suggestedBreakMins}p.`,
+      previewResult?.autoCompleted
+        ? '🏆 ĐÃ CHỐT HIỆP & TỰ ĐỘNG HOÀN THÀNH NHIỆM VỤ!'
+        : '✓ ĐÃ CHỐT HIỆP TẬP TRUNG!',
+      previewResult?.autoCompleted
+        ? `Đã cộng +${formatDurationHM(earnedMins)} thực tế và tự động tích hoàn thành "${completedStrikeSnapshot?.title}" trên Danh Sách Todo & Quỹ Thời Gian (kích hoạt nghỉ ${suggestedBreakMins}p).`
+        : previewResult?.waitingForProof
+        ? `Đã cộng +${formatDurationHM(earnedMins)} thực tế (đủ mục tiêu thời lượng) — hãy tải ảnh PoW để hoàn thành nhiệm vụ này.`
+        : `Đã cộng đúng ${formatDurationHM(earnedMins)} (${earnedMins} phút) thực tế vào Sổ Quỹ Thời Gian & kích hoạt đồng hồ nghỉ phục hồi ${suggestedBreakMins}p.`,
       'seal'
     );
     if (completedStrikeSnapshot && onSessionLoggedRef.current) {
@@ -767,6 +811,7 @@ export function useFocusEngine({
     setInterruptedSession(null);
     clearRecoverySnapshot();
     soundEngine.playWoodblockStampSound();
+    const previewRes = computeStrikeAfterFocusMinutes(strike, earnedMins, endedNow);
     persistDb((prev) => {
       const target = prev.dailyStrikes.find((s) => s.id === strike.id);
       const nextLogs = target
@@ -780,22 +825,18 @@ export function useFocusEngine({
         focusSessionLogs: nextLogs,
         dailyStrikes: prev.dailyStrikes.map((s) =>
           s.id === strike.id
-            ? {
-                ...s,
-                status: s.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS',
-                completedPomodoroMins: (s.completedPomodoroMins || 0) + earnedMins,
-                pomodoroSessionsCount: (s.pomodoroSessionsCount || 0) + 1,
-                savedPomoSecondsLeft: null,
-                savedPomoTotalSeconds: null,
-                savedPomoSelectedMins: null,
-              }
+            ? computeStrikeAfterFocusMinutes(s, earnedMins, endedNow).updatedStrike
             : s
         ),
       };
     });
     showSternMessage(
-      '🛡️ ĐÃ CỨU PHÚT TẬP TRUNG THẤT LẠC',
-      `Đã cộng +${formatDurationHM(earnedMins)} từ phiên "${strike.title}" vừa khôi phục vào Sổ Quỹ Thời Gian.`,
+      previewRes.autoCompleted
+        ? '🛡️ ĐÃ CỨU PHÚT & TỰ ĐỘNG TÍCH HOÀN THÀNH!'
+        : '🛡️ ĐÃ CỨU PHÚT TẬP TRUNG THẤT LẠC',
+      previewRes.autoCompleted
+        ? `Đã cộng +${formatDurationHM(earnedMins)} từ phiên "${strike.title}" và tự động tích hoàn thành trên Danh Sách Todo.`
+        : `Đã cộng +${formatDurationHM(earnedMins)} từ phiên "${strike.title}" vừa khôi phục vào Sổ Quỹ Thời Gian.`,
       'seal'
     );
     if (onSessionLoggedRef.current) {
@@ -928,6 +969,9 @@ export function useFocusEngine({
         const completedStrikeSnapshot = dbRef.current.dailyStrikes.find(
           (s) => s.id === focusedStrikeId
         );
+        const previewFull = completedStrikeSnapshot
+          ? computeStrikeAfterFocusMinutes(completedStrikeSnapshot, earned, endedNow)
+          : null;
 
         persistDb((prev) => {
           const targetStrike = prev.dailyStrikes.find((s) => s.id === focusedStrikeId);
@@ -949,23 +993,21 @@ export function useFocusEngine({
             focusSessionLogs: nextLogs,
             dailyStrikes: prev.dailyStrikes.map((s) =>
               s.id === focusedStrikeId
-                ? {
-                    ...s,
-                    status: s.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS',
-                    completedPomodoroMins: (s.completedPomodoroMins || 0) + earned,
-                    pomodoroSessionsCount: (s.pomodoroSessionsCount || 0) + 1,
-                    savedPomoSecondsLeft: null,
-                    savedPomoTotalSeconds: null,
-                    savedPomoSelectedMins: null,
-                  }
+                ? computeStrikeAfterFocusMinutes(s, earned, endedNow).updatedStrike
                 : s
             ),
           };
         });
         startBreakTimer(5);
         showSternMessage(
-          '🔔 HOÀN THÀNH 1 HIỆP POMODORO!',
-          `Tuyệt vời! Đã cộng +${earned} phút tập trung thực tế vào Sổ Quỹ Thời Gian & kích hoạt đồng hồ nghỉ ngắn 5 phút.`,
+          previewFull?.autoCompleted
+            ? '🏆 HOÀN THÀNH POMODORO & TỰ ĐỘNG TÍCH XONG!'
+            : '🔔 HOÀN THÀNH 1 HIỆP POMODORO!',
+          previewFull?.autoCompleted
+            ? `Tuyệt vời! Đã cộng +${earned} phút và tự động tích hoàn thành "${completedStrikeSnapshot?.title}" & kích hoạt nghỉ ngắn 5 phút.`
+            : previewFull?.waitingForProof
+            ? `Đã cộng +${earned} phút (đủ mục tiêu thời lượng) — hãy gửi ảnh PoW để chốt hoàn thành!`
+            : `Tuyệt vời! Đã cộng +${earned} phút tập trung thực tế vào Sổ Quỹ Thời Gian & kích hoạt đồng hồ nghỉ ngắn 5 phút.`,
           'seal'
         );
         if (completedStrikeSnapshot && onSessionLoggedRef.current) {
@@ -1138,6 +1180,7 @@ export function useFocusEngine({
       activityType: focusedActivityType,
       elapsedMins: liveElapsedMinsStable,
       date: todayStr,
+      budgetSubTaskId: focusedStrike.budgetSubTaskId,
     };
   }, [
     focusedStrike,

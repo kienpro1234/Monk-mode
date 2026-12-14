@@ -1139,8 +1139,24 @@ export function syncPlanSleepSlots(
       isValidHHMM(params.endTime)
   );
 
+  const nextDayClimbEnd =
+    hasExplicitRange && plan.shiftMode === 'DAY'
+      ? params.startTime === '00:00'
+        ? '24:00'
+        : parseTimeToMins(params.startTime!, -1) >= 18 * 60
+        ? params.startTime!
+        : plan.dayShiftClimbEnd
+      : plan.dayShiftClimbEnd;
+
+  const nextNightWakeUp =
+    hasExplicitRange && plan.shiftMode === 'NIGHT'
+      ? params.endTime!
+      : plan.nightWakeUpTime;
+
   return {
     ...plan,
+    dayShiftClimbEnd: nextDayClimbEnd,
+    nightWakeUpTime: nextNightWakeUp,
     updatedAt: Date.now(),
     days: plan.days.map((day) => {
       const updatedSlots = day.slots.map((slot) => {

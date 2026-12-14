@@ -18,12 +18,17 @@ import {
   Square,
   Star,
   Swords,
+  Target,
   ToggleLeft,
   ToggleRight,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
+  DailyBudgetSubTask,
+  DailyMountainBudgetAllocation,
+  DailyMountainBudgetPlan,
   DailyStrikeTodoEntity,
   MonkDatabaseSchema,
   SIDE_QUEST_GOAL_ID,
@@ -34,9 +39,14 @@ import {
 import {
   ACTIVITY_TYPE_META,
   ALL_ACTIVITY_TYPES,
+  LiveActiveSessionInput,
   inferTodoActivityType,
 } from '../services/timeAuditEngine';
+import { DailyMountainBudgetPanel } from '../components/DailyMountainBudgetPanel';
 import {
+  CUSTOM_BUDGET_SOURCE_ID,
+  StrikeSourceKind,
+  classifyStrikeSource,
   computeUnifiedTasksSummary,
   filterAndSortUnifiedTasks,
   hasPausedPomodoro,
@@ -47,7 +57,14 @@ import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
 import { formatDurationHM } from '../components/DurationHMInput';
 import { SafeNumberInput } from '../components/SafeNumberInput';
 import { StrikeProofStrip } from '../components/StrikeProofStrip';
-import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import { ZenModal } from '../components/ZenModal';
+import {
+  HistoryFilterBar,
+  HistoryLoadMoreBar,
+  HistoryRangeState,
+  createDefaultHistoryRange,
+  filterItemsByHistoryRange,
+} from '../components/HistoryFilterBar';
 
 interface UnifiedTasksViewProps {
   db: MonkDatabaseSchema;
@@ -84,6 +101,23 @@ interface UnifiedTasksViewProps {
     requiresPhoto: boolean;
     startFocusNow: boolean;
   }) => void;
+  liveActiveSession: LiveActiveSessionInput | null;
+  onSaveDailyBudget: (plan: DailyMountainBudgetPlan, opts?: { silent?: boolean }) => void;
+  onStartBudgetPomodoro: (allocation: DailyMountainBudgetAllocation, durationMins: number) => void;
+  onStartBudgetSubTaskPomodoro: (
+    allocation: DailyMountainBudgetAllocation,
+    subTask: DailyBudgetSubTask,
+    durationMins: number
+  ) => void;
+  onOpenMountainStats: () => void;
+  onOpenReflectionJournal?: () => void;
+  onSaveSleep?: (params: {
+    scope: 'TODAY_ONLY' | 'DEFAULT_AND_SCHEDULE';
+    durationMins: number;
+    startTime?: string;
+    endTime?: string;
+    silent?: boolean;
+  }) => void;
   onZoomPhoto: (photo: ZoomedPhotoPayload) => void;
 }
 
@@ -105,21 +139,33 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
   onNavigateToGoal,
   onNavigateToSideQuests,
   onQuickCreateUnifiedTask,
+  liveActiveSession,
+  onSaveDailyBudget,
+  onStartBudgetPomodoro,
+  onStartBudgetSubTaskPomodoro,
+  onOpenMountainStats,
+  onOpenReflectionJournal,
+  onSaveSleep,
   onZoomPhoto,
 }) => {
+  const [activeSection, setActiveSection] = useState<'BUDGET' | 'TODOS'>('BUDGET');
   const [sourceFilter, setSourceFilter] = useState<UnifiedSourceFilter>('ALL');
   const [goalIdFilter, setGoalIdFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<UnifiedStatusFilter>('TODAY_AND_PENDING');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'PRIORITY_LIST' | 'GROUPED_BY_SOURCE'>('PRIORITY_LIST');
+  const [historyRange, setHistoryRange] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, '7D')
+  );
+  const [visibleLimit, setVisibleLimit] = useState<number>(25);
 
-  // Quick-Add 2-in-1 Bar State
+  // Quick-Add Todo Modal State (closed by default — opens cleanly in ZenModal!)
   const activeGoals = useMemo(
     () => (db.peakGoals || []).filter((g) => !g.isCompleted),
     [db.peakGoals]
   );
   const defaultGoalId = activeGoals[0]?.id || db.peakGoals[0]?.id || SIDE_QUEST_GOAL_ID;
-  const [quickAddOpen, setQuickAddOpen] = useState<boolean>(true);
+  const [quickAddOpen, setQuickAddOpen] = useState<boolean>(false);
   const [quickTargetId, setQuickTargetId] = useState<string>(defaultGoalId);
   const [quickTitle, setQuickTitle] = useState<string>('');
   const [quickNotes, setQuickNotes] = useState<string>('');
@@ -164,39 +210,62 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
     [db, todayStr]
   );
 
+  const allMatchingTasks = useMemo(() => {
+    const base = filterAndSortUnifiedTasks(db, todayStr, {
+      sourceFilter,
+      goalIdFilter,
+      statusFilter,
+      searchQuery,
+    });
+    if (statusFilter !== 'ALL_HISTORY') return base;
+    return filterItemsByHistoryRange(
+      base,
+      todayStr,
+      historyRange,
+      (s) => s.date,
+      (s) => `${s.title} ${s.notes || ''}`
+    );
+  }, [db, todayStr, sourceFilter, goalIdFilter, statusFilter, searchQuery, historyRange]);
+
   const visibleTasks = useMemo(
-    () =>
-      filterAndSortUnifiedTasks(db, todayStr, {
-        sourceFilter,
-        goalIdFilter,
-        statusFilter,
-        searchQuery,
-      }),
-    [db, todayStr, sourceFilter, goalIdFilter, statusFilter, searchQuery]
+    () => allMatchingTasks.slice(0, visibleLimit),
+    [allMatchingTasks, visibleLimit]
   );
 
   const groupedTasks = useMemo(() => {
     const groups = new Map<
       string,
-      { sourceId: string; isSideQuest: boolean; label: string; items: DailyStrikeTodoEntity[] }
+      {
+        sourceId: string;
+        kind: StrikeSourceKind;
+        isSideQuest: boolean;
+        isCustomBudget: boolean;
+        label: string;
+        items: DailyStrikeTodoEntity[];
+      }
     >();
     for (const strike of visibleTasks) {
-      const isSq = strike.goalId === SIDE_QUEST_GOAL_ID;
-      const label = isSq
+      const src = classifyStrikeSource(strike, goalsMap);
+      const label = src.isSideQuest
         ? 'Việc Vặt Hàng Ngày (Side Quests)'
-        : goalsMap.get(strike.goalId)?.title || 'Đỉnh Núi';
-      if (!groups.has(strike.goalId)) {
-        groups.set(strike.goalId, {
-          sourceId: strike.goalId,
-          isSideQuest: isSq,
+        : src.isCustomBudget
+        ? 'Nhiệm Vụ Tự Chọn (Quỹ Ngày / Ngoài Quỹ)'
+        : src.label;
+      if (!groups.has(src.sourceId)) {
+        groups.set(src.sourceId, {
+          sourceId: src.sourceId,
+          kind: src.kind,
+          isSideQuest: src.isSideQuest,
+          isCustomBudget: src.isCustomBudget,
           label,
           items: [],
         });
       }
-      groups.get(strike.goalId)!.items.push(strike);
+      groups.get(src.sourceId)!.items.push(strike);
     }
     return Array.from(groups.values()).sort((a, b) => {
-      if (a.isSideQuest !== b.isSideQuest) return a.isSideQuest ? 1 : -1;
+      const rank = (k: StrikeSourceKind) => (k === 'PEAK_GOAL' ? 0 : k === 'CUSTOM_BUDGET' ? 1 : 2);
+      if (rank(a.kind) !== rank(b.kind)) return rank(a.kind) - rank(b.kind);
       return a.label.localeCompare(b.label);
     });
   }, [visibleTasks, goalsMap]);
@@ -227,6 +296,10 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
     setQuickTitle('');
     setQuickNotes('');
     setCustomQuickActivityType(null);
+    setQuickAddOpen(false);
+    if (!startFocusNow) {
+      setActiveSection('TODOS');
+    }
   };
 
   const startEditingSideQuest = (strike: DailyStrikeTodoEntity) => {
@@ -252,11 +325,14 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
   };
 
   const renderTaskCard = (strike: DailyStrikeTodoEntity) => {
-    const isSq = strike.goalId === SIDE_QUEST_GOAL_ID;
+    const src = classifyStrikeSource(strike, goalsMap);
+    const isSq = src.isSideQuest;
+    const isCustom = src.isCustomBudget;
+    const isDirectEditable = isSq || isCustom;
     const isDone = strike.status === 'COMPLETED';
     const isPaused = hasPausedPomodoro(strike);
     const isMit = Boolean(strike.isMitToday && strike.date === todayStr);
-    const parentGoal = !isSq ? goalsMap.get(strike.goalId) : undefined;
+    const parentGoal = src.isPeakGoal ? goalsMap.get(strike.goalId) : undefined;
     const actType = inferTodoActivityType(strike, goalsMap);
     const actMeta = ACTIVITY_TYPE_META[actType];
 
@@ -264,7 +340,7 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
       Boolean(strike.proofPhotoUri) ||
       Boolean(strike.proofPhotosList && strike.proofPhotosList.length > 0);
 
-    if (isSq && editingSideQuestId === strike.id) {
+    if (isDirectEditable && editingSideQuestId === strike.id) {
       return (
         <div
           key={strike.id}
@@ -430,15 +506,26 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
           <div className="ritual-meta-tags">
             <button
               type="button"
-              className={`unified-source-badge ${isSq ? 'is-sidequest' : 'is-climb'}`}
+              className={`unified-source-badge ${
+                isSq
+                  ? 'is-sidequest'
+                  : isCustom
+                  ? src.isBonusOffWindow
+                    ? 'is-bonus-custom'
+                    : 'is-custom-budget'
+                  : 'is-climb'
+              }`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (isSq) onNavigateToSideQuests();
+                else if (isCustom) setActiveSection('BUDGET');
                 else onNavigateToGoal(strike.goalId);
               }}
               title={
                 isSq
                   ? 'Bấm để mở Tab Việc Vặt'
+                  : isCustom
+                  ? 'Bấm để mở Bảng Quỹ Thời Gian Hôm Nay'
                   : `Bấm để đi tới Đỉnh Núi: ${parentGoal?.title || 'Đỉnh Núi'}`
               }
             >
@@ -447,6 +534,18 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                   <Sparkles size={11} />
                   <span>VIỆC VẶT (KHÔNG PHẠT LUẬT)</span>
                 </>
+              ) : isCustom ? (
+                src.isBonusOffWindow ? (
+                  <>
+                    <Zap size={11} />
+                    <span>NGOÀI QUỸ &bull; TỰ CHỌN</span>
+                  </>
+                ) : (
+                  <>
+                    <Target size={11} />
+                    <span>QUỸ NGÀY &bull; TỰ CHỌN</span>
+                  </>
+                )
               ) : (
                 <>
                   <Mountain size={11} />
@@ -579,10 +678,16 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
             className="zen-btn zen-btn-ghost"
             style={{ padding: '5px 8px', fontSize: 12 }}
             onClick={() => {
-              if (isSq) startEditingSideQuest(strike);
+              if (isDirectEditable) startEditingSideQuest(strike);
               else onRequestEditStrike(strike);
             }}
-            title={isSq ? 'Sửa Việc Vặt' : 'Sửa Công Phá (tính hạn ngạch ngày)'}
+            title={
+              isSq
+                ? 'Sửa Việc Vặt'
+                : isCustom
+                ? 'Sửa Nhiệm Vụ Tự Chọn'
+                : 'Sửa Công Phá (tính hạn ngạch ngày)'
+            }
           >
             <Edit2 size={13} />
           </button>
@@ -592,7 +697,7 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
             className="zen-btn zen-btn-ghost"
             style={{ padding: '5px 8px', fontSize: 12, color: '#ff8a80' }}
             onClick={() => {
-              if (isSq) onDeleteSideQuest(strike.id);
+              if (isDirectEditable) onDeleteSideQuest(strike.id);
               else onRequestDeleteStrike(strike);
             }}
             title="Xóa Todo"
@@ -604,37 +709,79 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
     );
   };
 
+  const budgetItemsCount = (db.dailyMountainBudgets?.[todayStr]?.allocations || []).length;
+
   return (
     <section className="module-block">
       <div className="zen-card module-column-card">
-        <div className="section-header-row" style={{ marginBottom: 10 }}>
-          <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-            <span className="zen-tag-red">BẢNG ĐIỀU HÀNH TODO TẬP TRUNG (UNIFIED COMMAND BOARD)</span>
-            <h2 className="section-title" style={{ marginTop: 6 }}>
-              ⚡ Tổng Hợp Công Phá Đỉnh Núi &amp; Việc Vặt Trong 1 Nơi
+        <div className="section-header-row" style={{ marginBottom: 12 }}>
+          <div style={{ flex: '1 1 380px', minWidth: 0 }}>
+            <span className="zen-tag-red">BẢNG ĐIỀU HÀNH TẬP TRUNG (UNIFIED COMMAND BOARD)</span>
+            <h2 className="section-title" style={{ marginTop: 4 }}>
+              ⚡ Bảng Tập Trung Hôm Nay
             </h2>
           </div>
 
+          {activeSection === 'TODOS' && (
+            <button
+              type="button"
+              className="zen-btn zen-btn-seal"
+              onClick={() => setQuickAddOpen(true)}
+            >
+              <Plus size={16} />
+              <span>+ Thêm Todo Chi Tiết</span>
+            </button>
+          )}
+        </div>
+
+        {/* CLEAN 2-TAB SEGMENTED SWITCHER — ZERO MIXING OF TWO DIFFERENT WORKFLOWS! */}
+        <div className="zen-segment-tabs" role="tablist" aria-label="Chế độ Bảng Tập Trung">
           <button
             type="button"
-            className="zen-btn zen-btn-seal"
-            onClick={() => setQuickAddOpen((v) => !v)}
+            role="tab"
+            aria-selected={activeSection === 'BUDGET'}
+            className={`zen-segment-tab ${activeSection === 'BUDGET' ? 'is-active' : ''}`}
+            onClick={() => setActiveSection('BUDGET')}
           >
-            <Plus size={16} />
-            <span>{quickAddOpen ? 'Thu gọn form thêm nhanh' : '+ Thêm Nhanh Việc Mới'}</span>
+            <span>🎯 Quỹ Thời Gian &amp; Nhiệm Vụ Hôm Nay</span>
+            <span className="zen-segment-badge">{budgetItemsCount} mục</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'TODOS'}
+            className={`zen-segment-tab ${activeSection === 'TODOS' ? 'is-active' : ''}`}
+            onClick={() => setActiveSection('TODOS')}
+          >
+            <span>⚔️ Danh Sách Todo Chi Tiết</span>
+            <span className="zen-segment-badge">
+              {summary.allPendingCount > 0 ? `${summary.allPendingCount} chờ` : `${summary.todayDone} xong`}
+            </span>
           </button>
         </div>
 
-        <TabPurposeBanner
-          purpose="Gom toàn bộ Công Phá từ mọi Đỉnh Núi và các Việc Vặt vào chung 1 bảng điều hành. Bấm trực tiếp vào bất kỳ dòng nào để vào ngay Phòng Tập Trung Pomodoro/Flowtime, hoặc bấm vào badge nguồn để nhảy thẳng tới Ngọn Núi / Việc Vặt tương ứng."
-          steps={[
-            'Phân biệt rõ qua badge: ⛰️ CÔNG PHÁ (Luật 1) vs 🧹 VIỆC VẶT',
-            'Việc đang tạm dừng / MIT được ưu tiên đưa lên đầu danh sách',
-            'Click thẳng vào thẻ việc để chạy đồng hồ Tập Trung không cần đi tìm',
-          ]}
-        />
+        {/* TAB 1: DAILY MOUNTAIN TIME BUDGET & LIVE COUNTDOWN MISSION BOARD */}
+        {activeSection === 'BUDGET' && (
+          <DailyMountainBudgetPanel
+            db={db}
+            todayStr={todayStr}
+            activeShiftMode={activeShiftMode}
+            nightShiftStartTime={nightShiftStartTime}
+            liveActiveSession={liveActiveSession}
+            onSaveDailyBudget={onSaveDailyBudget}
+            onStartBudgetPomodoro={onStartBudgetPomodoro}
+            onStartBudgetSubTaskPomodoro={onStartBudgetSubTaskPomodoro}
+            onOpenMountainStats={onOpenMountainStats}
+            onOpenReflectionJournal={onOpenReflectionJournal}
+            onSaveSleep={onSaveSleep}
+          />
+        )}
 
-        {/* 4-CARD COMMAND KPI STRIP */}
+        {/* TAB 2: DETAILED TODO LIST COMMAND BOARD */}
+        {activeSection === 'TODOS' && (
+          <div className="page-fade-in">
+            {/* 4-CARD COMMAND KPI STRIP */}
         <div className="unified-kpi-grid">
           <div className="unified-kpi-card">
             <div className="unified-kpi-label">Tiến độ hôm nay</div>
@@ -728,9 +875,13 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
               <button
                 key={item.sourceId}
                 type="button"
-                className={`unified-source-pill ${item.isSideQuest ? 'is-sidequest' : 'is-climb'} ${
-                  isSelected ? 'is-active' : ''
-                }`}
+                className={`unified-source-pill ${
+                  item.isSideQuest
+                    ? 'is-sidequest'
+                    : item.isCustomBudget
+                    ? 'is-custom-budget'
+                    : 'is-climb'
+                } ${isSelected ? 'is-active' : ''}`}
                 onClick={() => {
                   if (isSelected) {
                     setGoalIdFilter('ALL');
@@ -741,161 +892,13 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                   }
                 }}
               >
-                {item.isSideQuest ? '🧹' : '⛰️'} {item.label} &bull; {item.doneToday}/
-                {item.totalToday}
+                {item.isSideQuest ? '🧹' : item.isCustomBudget ? '🎯' : '⛰️'} {item.label} &bull;{' '}
+                {item.doneToday}/{item.totalToday}
                 {item.pendingCount > 0 ? ` (${item.pendingCount} chờ)` : ''}
               </button>
             );
           })}
         </div>
-
-        {/* QUICK ADD 2-IN-1 BAR */}
-        {quickAddOpen && (
-          <form
-            className="inline-add-box"
-            style={{ marginTop: 12, marginBottom: 16, borderColor: '#3E8A72' }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSubmitQuickAdd(false);
-            }}
-          >
-            <div className="inline-add-header">
-              + Thêm Nhanh Việc Mới Trực Tiếp (Enter xuống dòng &bull; Ctrl+Enter thêm nhanh):
-            </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(200px, 0.9fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(160px, 0.7fr)',
-                gap: 10,
-                alignItems: 'start',
-              }}
-            >
-              <div>
-                <label className="zen-label">Thuộc loại / Đỉnh Núi</label>
-                <select
-                  className="zen-input"
-                  style={{ width: '100%' }}
-                  value={effectiveQuickTargetId}
-                  onChange={(e) => handleSelectQuickTarget(e.target.value)}
-                >
-                  {db.peakGoals.map((g, idx) => (
-                    <option key={g.id} value={g.id}>
-                      ⛰️ Công Phá #{idx + 1}: {g.title}
-                    </option>
-                  ))}
-                  <option value={SIDE_QUEST_GOAL_ID}>🧹 Việc Vặt (Side Quest — không Luật)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="zen-label">Nội dung việc cần làm *</label>
-                <AutoGrowTextarea
-                  minRows={1}
-                  maxRows={6}
-                  style={{ width: '100%' }}
-                  placeholder="Nhập tiêu đề (Enter hoặc Shift+Enter để xuống nhiều dòng)..."
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  onCtrlEnter={() => handleSubmitQuickAdd(false)}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="zen-label">Ghi chú / các bước (tùy chọn)</label>
-                <AutoGrowTextarea
-                  minRows={1}
-                  maxRows={6}
-                  style={{ width: '100%' }}
-                  placeholder="Bước 1...\nBước 2..."
-                  value={quickNotes}
-                  onChange={(e) => setQuickNotes(e.target.value)}
-                  onCtrlEnter={() => handleSubmitQuickAdd(false)}
-                />
-              </div>
-
-              <div>
-                <label className="zen-label">Phân loại thời gian</label>
-                <select
-                  className="zen-input"
-                  style={{ width: '100%' }}
-                  value={effectiveQuickActivityType}
-                  onChange={(e) =>
-                    setCustomQuickActivityType(e.target.value as TodoActivityType)
-                  }
-                >
-                  {ALL_ACTIVITY_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {ACTIVITY_TYPE_META[t].icon} {ACTIVITY_TYPE_META[t].shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="inline-add-controls">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Clock size={14} color="#A8D8C6" />
-                  <SafeNumberInput
-                    className="zen-input"
-                    style={{ width: 68, padding: '5px 8px', textAlign: 'center' }}
-                    min={5}
-                    max={180}
-                    fallback={25}
-                    value={quickPomoMins}
-                    onChange={setQuickPomoMins}
-                    ariaLabel="Thời lượng Pomodoro (phút)"
-                  />
-                  {[15, 25, 45, 60].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`pomo-preset-btn ${quickPomoMins === m ? 'active' : ''}`}
-                      onClick={() => setQuickPomoMins(m)}
-                    >
-                      {m}p
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  className={`pow-toggle-switch ${quickRequiresPhoto ? 'on' : 'off'}`}
-                  onClick={() => setQuickRequiresPhoto((v) => !v)}
-                >
-                  {quickRequiresPhoto ? (
-                    <>
-                      <ToggleRight size={19} color="#66bb6a" />
-                      <span>Live PoW: BẬT</span>
-                    </>
-                  ) : (
-                    <>
-                      <ToggleLeft size={19} color="#B8B4A9" />
-                      <span>Live PoW: TẮT</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="submit" className="zen-btn zen-btn-outline">
-                  <Plus size={15} />
-                  <span>+ Thêm Vào Bảng</span>
-                </button>
-                <button
-                  type="button"
-                  className="zen-btn zen-btn-seal"
-                  onClick={() => handleSubmitQuickAdd(true)}
-                  disabled={!quickTitle.trim()}
-                >
-                  <Swords size={15} />
-                  <span>⚡ Thêm &amp; Chiến Ngay</span>
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
 
         {/* FILTER & VIEW MODE BAR */}
         <div className="unified-filter-bar">
@@ -954,6 +957,7 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                 ⛰️ Núi #{idx + 1}: {g.title}
               </option>
             ))}
+            <option value={CUSTOM_BUDGET_SOURCE_ID}>🎯 Nhiệm vụ tự chọn (Quỹ ngày / Ngoài quỹ)</option>
             <option value={SIDE_QUEST_GOAL_ID}>🧹 Chỉ Việc Vặt</option>
           </select>
 
@@ -961,12 +965,15 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
             className="zen-input"
             style={{ padding: '6px 10px', fontSize: 12.5 }}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as UnifiedStatusFilter)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as UnifiedStatusFilter);
+              setVisibleLimit(25);
+            }}
           >
             <option value="TODAY_AND_PENDING">Hôm nay &amp; Chưa xong</option>
             <option value="PENDING_ONLY">Chỉ việc đang chờ</option>
             <option value="DONE_TODAY">Đã xong hôm nay</option>
-            <option value="ALL_HISTORY">Toàn bộ lịch sử</option>
+            <option value="ALL_HISTORY">Toàn bộ lịch sử (lọc theo ngày)</option>
           </select>
 
           <div className="opt-search-wrap" style={{ flex: '1 1 200px', minWidth: 180 }}>
@@ -1005,6 +1012,22 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
           </div>
         </div>
 
+        {/* SMART DATE-RANGE FILTER WHEN VIEWING FULL HISTORY */}
+        {statusFilter === 'ALL_HISTORY' && (
+          <HistoryFilterBar
+            todayStr={todayStr}
+            state={historyRange}
+            onChange={(next) => {
+              setHistoryRange(next);
+              setVisibleLimit(25);
+            }}
+            totalCount={db.dailyStrikes.length}
+            filteredCount={allMatchingTasks.length}
+            searchPlaceholder="Lọc thêm trong lịch sử..."
+            compact
+          />
+        )}
+
         {/* TASK LIST OR GROUPED LIST */}
         {visibleTasks.length === 0 ? (
           <div className="empty-state-box" style={{ padding: '36px 20px', textAlign: 'center' }}>
@@ -1016,6 +1039,13 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
         ) : viewMode === 'PRIORITY_LIST' ? (
           <div className="tasks-list-stack">
             {visibleTasks.map((strike) => renderTaskCard(strike))}
+            <HistoryLoadMoreBar
+              shownCount={visibleTasks.length}
+              totalCount={allMatchingTasks.length}
+              step={25}
+              onLoadMore={() => setVisibleLimit((n) => n + 25)}
+              onShowAll={() => setVisibleLimit(allMatchingTasks.length)}
+            />
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -1025,10 +1055,20 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span
                       className={`unified-source-badge ${
-                        grp.isSideQuest ? 'is-sidequest' : 'is-climb'
+                        grp.isSideQuest
+                          ? 'is-sidequest'
+                          : grp.isCustomBudget
+                          ? 'is-custom-budget'
+                          : 'is-climb'
                       }`}
                     >
-                      {grp.isSideQuest ? <Sparkles size={12} /> : <Mountain size={12} />}
+                      {grp.isSideQuest ? (
+                        <Sparkles size={12} />
+                      ) : grp.isCustomBudget ? (
+                        <Target size={12} />
+                      ) : (
+                        <Mountain size={12} />
+                      )}
                       <span>{grp.label}</span>
                     </span>
                     <span className="zen-muted-text" style={{ fontSize: 12.5 }}>
@@ -1041,10 +1081,20 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                     className="zen-btn zen-btn-outline"
                     style={{ padding: '4px 10px', fontSize: 12 }}
                     onClick={() =>
-                      grp.isSideQuest ? onNavigateToSideQuests() : onNavigateToGoal(grp.sourceId)
+                      grp.isSideQuest
+                        ? onNavigateToSideQuests()
+                        : grp.isCustomBudget
+                        ? setActiveSection('BUDGET')
+                        : onNavigateToGoal(grp.sourceId)
                     }
                   >
-                    <span>{grp.isSideQuest ? 'Mở Tab Việc Vặt' : 'Vào Đỉnh Núi'}</span>
+                    <span>
+                      {grp.isSideQuest
+                        ? 'Mở Tab Việc Vặt'
+                        : grp.isCustomBudget
+                        ? 'Mở Quỹ Hôm Nay'
+                        : 'Vào Đỉnh Núi'}
+                    </span>
                     <ArrowUpRight size={13} />
                   </button>
                 </div>
@@ -1053,8 +1103,169 @@ export const UnifiedTasksView: React.FC<UnifiedTasksViewProps> = React.memo(({
                 </div>
               </div>
             ))}
+            <HistoryLoadMoreBar
+              shownCount={visibleTasks.length}
+              totalCount={allMatchingTasks.length}
+              step={25}
+              onLoadMore={() => setVisibleLimit((n) => n + 25)}
+              onShowAll={() => setVisibleLimit(allMatchingTasks.length)}
+            />
           </div>
         )}
+          </div>
+        )}
+
+        {/* CLEAN MODAL FOR ADDING DETAILED TODO */}
+        <ZenModal
+          isOpen={quickAddOpen}
+          onClose={() => setQuickAddOpen(false)}
+          size="md"
+          icon="⚔️"
+          kicker="THÊM TODO CHI TIẾT"
+          title="Tạo Todo Công Phá / Việc Vặt Mới"
+          subtitle="Gắn với một Đỉnh Núi cụ thể hoặc tạo Việc Vặt độc lập."
+        >
+          <form
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmitQuickAdd(false);
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label className="zen-label">Thuộc loại / Đỉnh Núi</label>
+                <select
+                  className="zen-input"
+                  style={{ width: '100%' }}
+                  value={effectiveQuickTargetId}
+                  onChange={(e) => handleSelectQuickTarget(e.target.value)}
+                >
+                  {db.peakGoals.map((g, idx) => (
+                    <option key={g.id} value={g.id}>
+                      ⛰️ Công Phá #{idx + 1}: {g.title}
+                    </option>
+                  ))}
+                  <option value={SIDE_QUEST_GOAL_ID}>🧹 Việc Vặt (Side Quest)</option>
+                </select>
+              </div>
+              <div>
+                <label className="zen-label">Phân loại thời gian</label>
+                <select
+                  className="zen-input"
+                  style={{ width: '100%' }}
+                  value={effectiveQuickActivityType}
+                  onChange={(e) =>
+                    setCustomQuickActivityType(e.target.value as TodoActivityType)
+                  }
+                >
+                  {ALL_ACTIVITY_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {ACTIVITY_TYPE_META[t].icon} {ACTIVITY_TYPE_META[t].shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="zen-label">Nội dung việc cần làm *</label>
+              <AutoGrowTextarea
+                minRows={2}
+                maxRows={6}
+                style={{ width: '100%' }}
+                placeholder="Nhập tiêu đề việc cần làm (Ctrl+Enter để thêm nhanh)..."
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+                onCtrlEnter={() => handleSubmitQuickAdd(false)}
+                required
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label className="zen-label">Ghi chú / các bước nhỏ (tùy chọn)</label>
+              <AutoGrowTextarea
+                minRows={2}
+                maxRows={5}
+                style={{ width: '100%' }}
+                placeholder="Bước 1...\nBước 2..."
+                value={quickNotes}
+                onChange={(e) => setQuickNotes(e.target.value)}
+                onCtrlEnter={() => handleSubmitQuickAdd(false)}
+              />
+            </div>
+
+            <div className="inline-add-controls" style={{ paddingTop: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Clock size={14} color="#A8D8C6" />
+                  <SafeNumberInput
+                    className="zen-input"
+                    style={{ width: 64, padding: '5px 8px', textAlign: 'center' }}
+                    min={5}
+                    max={180}
+                    fallback={25}
+                    value={quickPomoMins}
+                    onChange={setQuickPomoMins}
+                    ariaLabel="Thời lượng Pomodoro (phút)"
+                  />
+                  {[15, 25, 45, 60].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`pomo-preset-btn ${quickPomoMins === m ? 'active' : ''}`}
+                      onClick={() => setQuickPomoMins(m)}
+                    >
+                      {m}p
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className={`pow-toggle-switch ${quickRequiresPhoto ? 'on' : 'off'}`}
+                  onClick={() => setQuickRequiresPhoto((v) => !v)}
+                >
+                  {quickRequiresPhoto ? (
+                    <>
+                      <ToggleRight size={19} color="#66bb6a" />
+                      <span>Live PoW: BẬT</span>
+                    </>
+                  ) : (
+                    <>
+                      <ToggleLeft size={19} color="#B8B4A9" />
+                      <span>Live PoW: TẮT</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: 4 }}>
+              <button
+                type="button"
+                className="zen-btn zen-btn-ghost"
+                onClick={() => setQuickAddOpen(false)}
+              >
+                Hủy
+              </button>
+              <button type="submit" className="zen-btn zen-btn-outline" disabled={!quickTitle.trim()}>
+                <Plus size={15} />
+                <span>Thêm Vào Danh Sách</span>
+              </button>
+              <button
+                type="button"
+                className="zen-btn zen-btn-seal"
+                onClick={() => handleSubmitQuickAdd(true)}
+                disabled={!quickTitle.trim()}
+              >
+                <Swords size={15} />
+                <span>⚡ Thêm &amp; Chiến Ngay</span>
+              </button>
+            </div>
+          </form>
+        </ZenModal>
       </div>
     </section>
   );

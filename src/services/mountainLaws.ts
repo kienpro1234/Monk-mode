@@ -6,11 +6,22 @@ import type {
   ViolationRootCause,
   ViolationSubLogItem,
   DailyStrikeTodoEntity,
+  DailyMountainBudgetAllocation,
+  DailyMountainBudgetPlan,
   RitualCheckItem,
   RitualGroupEntity,
   WorkShiftMode,
   OfflineGapReport,
+  TodoActivityType,
 } from '../types/models';
+
+const LAW_SIDE_QUEST_GOAL_ID = '__SIDE_QUESTS__';
+
+/** Ngưỡng phút tối thiểu để vượt mốc ≥50% của một nhiệm vụ (VD: 120p -> 60p, 60p -> 30p, 45p -> 23p) */
+export function getMinPass50Mins(targetMins: number): number {
+  const safe = Math.max(1, Math.round(targetMins || 0));
+  return Math.max(1, Math.ceil(safe / 2));
+}
 
 export function getTodayDateStr(nowMs: number = Date.now()): string {
   const d = new Date(nowMs);
@@ -40,7 +51,7 @@ export const DEFAULT_LAW_CONFIG: MountainLawConfig = {
   strikeLawEnabled: true,
   ritualLawEnabled: true,
   emptyDayLawEnabled: true,
-  journalLawEnabled: false,
+  journalLawEnabled: true, // Chế độ nhắc nhở Tự Vấn mỗi ngày (KHÔNG tính vi phạm)
   ritualPassThresholdPct: 70,
   ritualNeglectLawEnabled: true,
   ritualMaxConsecutiveMisses: 3,
@@ -71,16 +82,16 @@ export const MOUNTAIN_LAWS: MountainLawDefinition[] = [
     number: 1,
     configKey: 'strikeLawEnabled',
     isCore: true,
-    title: 'Luật Công Phá — Việc của hôm nay phải xong trong hôm nay',
-    shortTitle: 'Todo Công Phá',
+    title: 'Luật Hoàn Thành Quỹ & Công Phá — Mỗi nhiệm vụ phải đạt ≥ 50% thời lượng',
+    shortTitle: 'Nhiệm vụ ≥50%',
     rule:
-      'Mọi Todo Công Phá được tạo trong ngày phải được đánh dấu HOÀN THÀNH trước 23:59 cùng ngày.',
+      'MỌI nhiệm vụ đã đặt ra trong ngày (toàn bộ mục trong Quỹ Thời Gian Leo Núi & Todo Công Phá) đều phải hoàn thành tối thiểu 50% thời lượng (VD: đặt 2 giờ phải làm đủ ≥ 1 giờ).',
     penalty:
-      'Bất kỳ ngọn núi nào còn Todo dang dở đều được ghi vào log lỗi của ngày đó (mỗi ngày vi phạm gộp tính đúng 1 lần vi phạm).',
+      'Chỉ cần BẤT KỲ 1 nhiệm vụ nào dưới 50% (kể cả đã xong 3/5 mục mà mục 4 hoặc 5 chưa đạt 50%) đều tính gộp thành 1 lần vi phạm vào cuối ngày.',
     notes: [
-      'Todo đang BẬT Live PoW chỉ được tính là hoàn thành khi đã tải ảnh bằng chứng.',
-      'Todo quá hạn vẫn có thể hoàn thành muộn để lưu vào lịch sử, nhưng vết vi phạm không bị xóa.',
-      'Chỉ đặt những việc bạn thực sự làm được trong hôm nay — lên kế hoạch trung thực là một phần của kỷ luật.',
+      'Áp dụng công bằng cho tất cả các nhiệm vụ đặt ra trong ngày (kể cả các Ngọn Núi, hoạt động tự chọn và Việc vặt).',
+      'Mục tiêu tối thiểu là vượt ngưỡng 50% để giữ kỷ luật, nhưng hệ thống vẫn ghi lại chính xác từng phút bỏ dở / lãng phí vào báo cáo lịch sử để nhắc nhở bạn tiến tới 100%.',
+      'Không được đặt tổng thời gian nhiệm vụ vượt quá quỹ thời gian thực còn lại trước giờ đi ngủ.',
     ],
   },
   {
@@ -118,28 +129,33 @@ export const MOUNTAIN_LAWS: MountainLawDefinition[] = [
     number: 4,
     configKey: 'journalLawEnabled',
     isCore: false,
-    title: 'Luật Tự Vấn — Ngày có chiến đấu thì phải có suy ngẫm (Tùy chọn)',
-    shortTitle: 'Tự Vấn',
-    rule: 'Ngày nào có Todo Công Phá thì phải viết ít nhất 1 bài Tự Vấn trước khi hết ngày.',
-    penalty: 'Ngày có Công Phá nhưng không có bài Tự Vấn nào = 1 lần vi phạm.',
-    notes: ['Mặc định TẮT. Bật lên khi bạn muốn rèn thói quen tổng kết cuối ngày.'],
+    title: 'Nhắc Nhở Tự Vấn — Soi chiếu cuối ngày (Không tính vi phạm)',
+    shortTitle: 'Nhắc Tự Vấn',
+    rule: 'Khuyến khích viết 1 bài Tự Vấn mỗi ngày để tổng kết kỷ luật, bài học và trạng thái tâm trí cuối ngày.',
+    penalty: 'KHÔNG tính vi phạm & KHÔNG trừ chuỗi Streak — chỉ hiển thị nhắc nhở thân thiện và lưu dấu Đã / Chưa viết Tự Vấn vào lịch sử.',
+    notes: [
+      'Không viết Tự Vấn sẽ KHÔNG còn bị phạt vi phạm hay mất Streak.',
+      'Hệ thống sẽ hiển thị lời nhắc "Hôm nay bạn chưa viết Tự Vấn" và đánh dấu trực quan từng ngày Đã/Chưa viết Tự Vấn trên Bản Đồ Nhiệt & Lịch Sử Quỹ Thời Gian.',
+    ],
   },
 ];
 
 export const VIOLATION_TYPE_LABELS: Record<ViolationRecord['type'], string> = {
   DAILY_COMBINED: 'Vi phạm trong ngày (Nhiều lỗi gộp)',
-  UNFINISHED_STRIKE: 'Luật 1 — Bỏ dở Công Phá',
+  UNFINISHED_STRIKE: 'Luật 1 — Nhiệm vụ Công Phá dưới 50%',
+  UNFINISHED_BUDGET: 'Luật 1 — Nhiệm vụ Quỹ Thời Gian dưới 50%',
   MISSED_RITUAL: 'Luật 2 — Bỏ sót Nghi Thức',
   REPEATED_RITUAL_SKIP: 'Luật 2B — Bỏ sót lặp lại 1 Nghi Thức',
   EMPTY_DAY: 'Luật 3 — Ngày trống',
-  MISSED_JOURNAL: 'Luật 4 — Thiếu Tự Vấn',
+  MISSED_JOURNAL: 'Nhắc nhở Tự Vấn (Lịch sử cũ)',
   POW_POMODORO_ABANDONED: 'Bỏ dở Pomodoro',
   MANUAL_SIMULATION: 'Tự khai báo',
 };
 
 export const VIOLATION_TYPE_SHORT_LABELS: Record<ViolationRecord['type'], string> = {
   DAILY_COMBINED: 'Nhiều lỗi gộp',
-  UNFINISHED_STRIKE: 'Công Phá',
+  UNFINISHED_STRIKE: 'Công Phá <50%',
+  UNFINISHED_BUDGET: 'Quỹ ngày <50%',
   MISSED_RITUAL: 'Nghi Thức',
   REPEATED_RITUAL_SKIP: 'Bỏ sót Nghi Thức lặp lại',
   EMPTY_DAY: 'Ngày trống',
@@ -153,6 +169,7 @@ function inferLawIdFromViolationType(
 ): ViolationSubLogItem['lawId'] {
   switch (type) {
     case 'UNFINISHED_STRIKE':
+    case 'UNFINISHED_BUDGET':
       return 'LAW_STRIKE';
     case 'MISSED_RITUAL':
       return 'LAW_RITUAL';
@@ -784,6 +801,19 @@ export interface RitualNeglectSummary {
   rescuedTodayItems: RitualItemNeglectStatus[];
 }
 
+export interface LawFindingBudgetItem {
+  allocationId: string;
+  goalId: string;
+  title: string;
+  icon: string;
+  targetMins: number;
+  doneMins: number;
+  minPassMins: number;
+  deficitTo50Mins: number;
+  missedMins: number;
+  pct: number;
+}
+
 export interface LawFinding {
   lawId: MountainLawId;
   type: ViolationRecord['type'];
@@ -795,6 +825,7 @@ export interface LawFinding {
   ritualProgress?: LawFindingRitualProgress;
   neglectAtRiskItems?: LawFindingNeglectItem[];
   emptyDayGoals?: Array<{ id: string; title: string; category?: string; progressPct: number }>;
+  budgetViolations?: LawFindingBudgetItem[];
   unfinishedStrikes?: Array<{
     id: string;
     title: string;
@@ -1281,6 +1312,127 @@ export function getRitualDayEvaluation(
   };
 }
 
+function doesLawLogMatchAllocation(
+  log: { goalId?: string; title: string; activityType?: TodoActivityType; budgetSubTaskId?: string },
+  alloc: DailyMountainBudgetAllocation,
+  customTitleMatchers: string[]
+): boolean {
+  if (
+    log.budgetSubTaskId &&
+    Array.isArray(alloc.subTasks) &&
+    alloc.subTasks.some((st) => st.id === log.budgetSubTaskId)
+  ) {
+    return true;
+  }
+
+  if (alloc.goalId === LAW_SIDE_QUEST_GOAL_ID) {
+    const isSq = log.goalId === LAW_SIDE_QUEST_GOAL_ID || !log.goalId;
+    if (!isSq) return false;
+    const tLow = (log.title || '').toLowerCase();
+    if (customTitleMatchers.some((ct) => ct && tLow.includes(ct))) return false;
+    return true;
+  }
+
+  if (alloc.goalId.startsWith('CUSTOM::')) {
+    if (log.goalId === alloc.goalId) return true;
+    const key = alloc.title.trim().toLowerCase();
+    return Boolean(key && (log.title || '').toLowerCase().includes(key));
+  }
+
+  return log.goalId === alloc.goalId;
+}
+
+function evaluateBudgetAllocationsForLaw(
+  db: MonkDatabaseSchema,
+  dateStr: string,
+  plan: DailyMountainBudgetPlan
+): LawFindingBudgetItem[] {
+  const dayLogs = (db.focusSessionLogs || []).filter(
+    (l) => l.date === dateStr && l.activityType !== 'WORK_SHIFT'
+  );
+  const loggedByStrikeId = new Map<string, number>();
+  for (const log of dayLogs) {
+    if (log.strikeId) {
+      loggedByStrikeId.set(
+        log.strikeId,
+        (loggedByStrikeId.get(log.strikeId) || 0) + Math.max(0, log.durationMins || 0)
+      );
+    }
+  }
+
+  const extraStrikeEntries: Array<{
+    goalId: string;
+    title: string;
+    durationMins: number;
+    activityType?: TodoActivityType;
+    budgetSubTaskId?: string;
+  }> = [];
+  for (const st of db.dailyStrikes || []) {
+    if (st.date !== dateStr) continue;
+    const logged = loggedByStrikeId.get(st.id) || 0;
+    const extra = Math.max(0, (st.completedPomodoroMins || 0) - logged);
+    if (extra > 0) {
+      extraStrikeEntries.push({
+        goalId: st.goalId,
+        title: st.title,
+        durationMins: extra,
+        activityType: st.activityType,
+        budgetSubTaskId: st.budgetSubTaskId,
+      });
+    }
+  }
+
+  const customTitleMatchers = (plan.allocations || [])
+    .filter((a) => a.goalId.startsWith('CUSTOM::'))
+    .map((a) => a.title.trim().toLowerCase());
+
+  const bonusGoalIds = new Set(
+    (plan.allocations || []).filter((a) => Boolean(a.isBonusOffWindow)).map((a) => a.goalId)
+  );
+
+  const failed: LawFindingBudgetItem[] = [];
+  for (const alloc of plan.allocations || []) {
+    // Mục tranh thủ ngoài quỹ chính thức (Bonus) mang tính khuyến khích — không tính vi phạm Luật 1
+    if (alloc.isBonusOffWindow) continue;
+    const targetMins = Math.max(0, Math.round(alloc.targetMins || 0));
+    if (targetMins <= 0) continue;
+
+    const hasSiblingBonus = bonusGoalIds.has(alloc.goalId);
+    let doneMins = 0;
+    for (const log of dayLogs) {
+      if (hasSiblingBonus && /^\s*⚡\s*Ngoài quỹ:/i.test(log.title || '')) continue;
+      if (doesLawLogMatchAllocation(log, alloc, customTitleMatchers)) {
+        doneMins += Math.max(0, log.durationMins || 0);
+      }
+    }
+    for (const ex of extraStrikeEntries) {
+      if (hasSiblingBonus && /^\s*⚡\s*Ngoài quỹ:/i.test(ex.title || '')) continue;
+      if (doesLawLogMatchAllocation(ex, alloc, customTitleMatchers)) {
+        doneMins += ex.durationMins;
+      }
+    }
+
+    const minPassMins = getMinPass50Mins(targetMins);
+    if (doneMins < minPassMins) {
+      const pct = Math.min(100, Math.round((doneMins / targetMins) * 100));
+      failed.push({
+        allocationId: alloc.id,
+        goalId: alloc.goalId,
+        title: alloc.title,
+        icon: alloc.icon || '⛰️',
+        targetMins,
+        doneMins,
+        minPassMins,
+        deficitTo50Mins: Math.max(1, minPassMins - doneMins),
+        missedMins: Math.max(0, targetMins - doneMins),
+        pct,
+      });
+    }
+  }
+
+  return failed;
+}
+
 /**
  * Xét một ngày cụ thể theo Bộ Luật Núi và trả về danh sách vi phạm (không làm thay đổi DB).
  * Dùng cho cả việc xét duyệt thật (ngày đã qua) lẫn "dự báo" trực tiếp cho hôm nay.
@@ -1301,11 +1453,24 @@ export function findDayViolations(
   );
   const goalsById = new Map(db.peakGoals.map((g) => [g.id, g]));
   const survivalActive = isSurvivalDay(db, dateStr, config);
+  const dayBudgetPlan = db.dailyMountainBudgets?.[dateStr] || null;
+  const hasDayBudget = Boolean(dayBudgetPlan && dayBudgetPlan.allocations && dayBudgetPlan.allocations.length > 0);
 
   // Todo của ngày này thuộc những ngọn núi còn tồn tại
   const dayStrikes = db.dailyStrikes.filter(
     (s) => s.date === dateStr && goalsById.has(s.goalId)
   );
+
+  // Gom phút focus thực tế theo strikeId để áp chuẩn ≥50% chính xác
+  const focusMinsByStrikeId = new Map<string, number>();
+  for (const l of db.focusSessionLogs || []) {
+    if (l.date === dateStr && l.strikeId && l.activityType !== 'WORK_SHIFT') {
+      focusMinsByStrikeId.set(
+        l.strikeId,
+        (focusMinsByStrikeId.get(l.strikeId) || 0) + Math.max(0, l.durationMins || 0)
+      );
+    }
+  }
 
   if (survivalActive) {
     // Chế độ Ngày Sinh Tồn (MVD): chỉ cần >= 15p tập trung thực tế (hoặc 1 Todo xong bất kỳ) + >= 50% nghi thức
@@ -1313,7 +1478,7 @@ export function findDayViolations(
       const activeGoals = db.peakGoals.filter(
         (g) => !g.isCompleted && (g.createdAt || 0) <= dayEnd
       );
-      if (activeGoals.length > 0 || dayStrikes.length > 0) {
+      if (activeGoals.length > 0 || dayStrikes.length > 0 || hasDayBudget) {
         const focusLogMins = (db.focusSessionLogs || [])
           .filter(
             (l) =>
@@ -1366,10 +1531,37 @@ export function findDayViolations(
     return findings;
   }
 
-  // ---------- LUẬT 1: CÔNG PHÁ ----------
+  // ---------- LUẬT 1: HOÀN THÀNH ≥ 50% MỌI NHIỆM VỤ ĐÃ ĐẶT TRONG NGÀY ----------
   if (config.strikeLawEnabled) {
+    // 1A: Xét toàn bộ nhiệm vụ thuộc Quỹ Thời Gian chính thức của ngày (miễn phạt các mục tranh thủ ngoài quỹ isBonusOffWindow)
+    if (hasDayBudget && dayBudgetPlan) {
+      const failedBudgets = evaluateBudgetAllocationsForLaw(db, dateStr, dayBudgetPlan);
+      if (failedBudgets.length > 0) {
+        const totalPlannedCount = dayBudgetPlan.allocations.filter(
+          (a) => !a.isBonusOffWindow && (a.targetMins || 0) > 0
+        ).length;
+        const passedCount = Math.max(0, totalPlannedCount - failedBudgets.length);
+        findings.push({
+          lawId: 'LAW_STRIKE',
+          type: 'UNFINISHED_BUDGET',
+          reason: `Chưa đạt ngưỡng ≥50% ở ${failedBudgets.length}/${totalPlannedCount} nhiệm vụ Quỹ thời gian ngày ${dateStr} (${passedCount}/${totalPlannedCount} nhiệm vụ đạt ≥50%).`,
+          details: failedBudgets.map(
+            (b) =>
+              `${b.icon} ${b.title}: ${b.doneMins}p/${b.targetMins}p (${b.pct}% — cần tối thiểu ${b.minPassMins}p, thiếu ${b.deficitTo50Mins}p)`
+          ),
+          strikeIdsToMark: [],
+          budgetViolations: failedBudgets,
+        });
+      }
+    }
+
+    // 1B: Xét các Todo Công Phá độc lập (không xét đè các strike budget-* đã được chấm ở mục 1A và miễn hoàn toàn Việc Vặt CHORE)
+    const manualDayStrikes = (
+      hasDayBudget ? dayStrikes.filter((s) => !s.id.startsWith('budget-')) : dayStrikes
+    ).filter((s) => !s.budgetSubTaskId && s.activityType !== 'CHORE');
+
     const byGoal = new Map<string, DailyStrikeTodoEntity[]>();
-    for (const s of dayStrikes) {
+    for (const s of manualDayStrikes) {
       const goal = goalsById.get(s.goalId);
       if (!goal || goal.isCompleted) continue;
       const list = byGoal.get(s.goalId) || [];
@@ -1377,7 +1569,12 @@ export function findDayViolations(
       byGoal.set(s.goalId, list);
     }
     for (const [goalId, list] of byGoal) {
-      const unfinished = list.filter((s) => s.status !== 'COMPLETED');
+      const unfinished = list.filter((s) => {
+        if (s.status === 'COMPLETED') return false;
+        const req = Math.max(1, s.requiredPomodoroMins || 25);
+        const done = Math.max(s.completedPomodoroMins || 0, focusMinsByStrikeId.get(s.id) || 0);
+        return done < getMinPass50Mins(req);
+      });
       if (unfinished.length === 0) continue;
       const goal = goalsById.get(goalId)!;
       findings.push({
@@ -1385,15 +1582,19 @@ export function findDayViolations(
         type: 'UNFINISHED_STRIKE',
         goalId,
         goalTitle: goal.title,
-        reason: `Không hoàn thành ${unfinished.length}/${list.length} Todo Công Phá của núi "${goal.title}" trong ngày ${dateStr}.`,
-        details: unfinished.map((s) => `⚔️ ${s.title}`),
+        reason: `Chưa đạt ngưỡng ≥50% ở ${unfinished.length}/${list.length} Todo Công Phá của núi "${goal.title}" trong ngày ${dateStr}.`,
+        details: unfinished.map((s) => {
+          const req = Math.max(1, s.requiredPomodoroMins || 25);
+          const done = Math.max(s.completedPomodoroMins || 0, focusMinsByStrikeId.get(s.id) || 0);
+          return `⚔️ ${s.title} (${done}/${req}p — cần ≥${getMinPass50Mins(req)}p)`;
+        }),
         strikeIdsToMark: unfinished.map((s) => s.id),
         unfinishedStrikes: unfinished.map((s) => ({
           id: s.id,
           title: s.title,
           goalId: goal.id,
           goalTitle: goal.title,
-          completedPomo: s.completedPomodoroMins || 0,
+          completedPomo: Math.max(s.completedPomodoroMins || 0, focusMinsByStrikeId.get(s.id) || 0),
           requiredPomo: s.requiredPomodoroMins || 25,
         })),
       });
@@ -1481,11 +1682,11 @@ export function findDayViolations(
     const activeGoals = db.peakGoals.filter(
       (g) => !g.isCompleted && (g.createdAt || 0) <= dayEnd
     );
-    if (activeGoals.length > 0 && dayStrikes.length === 0) {
+    if (activeGoals.length > 0 && dayStrikes.length === 0 && !hasDayBudget) {
       findings.push({
         lawId: 'LAW_EMPTY_DAY',
         type: 'EMPTY_DAY',
-        reason: `Ngày ${dateStr} chưa có Todo Công Phá nào dù đang leo ${activeGoals.length} ngọn núi.`,
+        reason: `Ngày ${dateStr} chưa đặt Quỹ thời gian hay Todo Công Phá nào dù đang leo ${activeGoals.length} ngọn núi.`,
         details: activeGoals.map((g) => `⛰️ ${g.title}`),
         strikeIdsToMark: [],
         emptyDayGoals: activeGoals.map((g) => ({
@@ -1498,19 +1699,8 @@ export function findDayViolations(
     }
   }
 
-  // ---------- LUẬT 4: TỰ VẤN ----------
-  if (config.journalLawEnabled && dayStrikes.length > 0) {
-    const hasJournal = db.reflectionJournals.some((j) => j.date === dateStr);
-    if (!hasJournal) {
-      findings.push({
-        lawId: 'LAW_JOURNAL',
-        type: 'MISSED_JOURNAL',
-        reason: `Ngày ${dateStr} có ${dayStrikes.length} Todo Công Phá nhưng không viết bài Tự Vấn nào.`,
-        details: [],
-        strikeIdsToMark: [],
-      });
-    }
-  }
+  // ---------- LUẬT 4 (ĐÃ CHUYỂN SANG NHẮC NHỞ): TỰ VẤN KHÔNG CÒN TÍNH VI PHẠM ----------
+  // Không viết Tự Vấn không bị tính là vi phạm nữa — chỉ hiển thị nhắc nhở trực quan trên giao diện & lịch sử.
 
   return findings;
 }
@@ -1661,6 +1851,7 @@ export function evaluatePendingDays(
       // Ngày sạch: chỉ cộng Streak nếu ngày đó thực sự có nghĩa vụ phải làm
       // (Ngày Nghỉ Có Phép giữ nguyên Streak nhưng không cộng thêm ngày)
       const hadStrikes = working.dailyStrikes.some((s) => s.date === d);
+      const hadBudget = Boolean(working.dailyMountainBudgets?.[d]?.allocations?.length);
       const hadRituals = (working.ritualGroups || []).some((g) =>
         g.items.some(
           (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualApplicableForDate(it, d)
@@ -1669,7 +1860,7 @@ export function evaluatePendingDays(
       const hadSurvivalFocus =
         isSurvivalDay(working, d, config) &&
         (working.focusSessionLogs || []).some((l) => l.date === d && (l.durationMins || 0) >= 15);
-      if (hadStrikes || hadRituals || hadSurvivalFocus) {
+      if (hadStrikes || hadBudget || hadRituals || hadSurvivalFocus) {
         streak += 1;
         if (streak > bestStreak) bestStreak = streak;
         cleanDays.push(d);
@@ -1800,6 +1991,7 @@ export function evaluateDayImmediately(
     streak = 0;
   } else if (!isRestDay(working, dateStr, config)) {
     const hadStrikes = working.dailyStrikes.some((s) => s.date === dateStr);
+    const hadBudget = Boolean(working.dailyMountainBudgets?.[dateStr]?.allocations?.length);
     const hadRituals = (working.ritualGroups || []).some((g) =>
       g.items.some(
         (it) => (!it.createdAt || it.createdAt <= dayEnd) && isRitualApplicableForDate(it, dateStr)
@@ -1810,7 +2002,7 @@ export function evaluateDayImmediately(
       (working.focusSessionLogs || []).some(
         (l) => l.date === dateStr && (l.durationMins || 0) >= 15
       );
-    if (hadStrikes || hadRituals || hadSurvivalFocus) {
+    if (hadStrikes || hadBudget || hadRituals || hadSurvivalFocus) {
       streak += 1;
       if (streak > bestStreak) bestStreak = streak;
       cleanDays.push(dateStr);

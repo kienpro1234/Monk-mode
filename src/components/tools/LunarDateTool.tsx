@@ -8,6 +8,7 @@ import {
   getNextTetInfo,
 } from '../../services/vietLunarCalendar';
 import { SmartNumberInput } from './SmartNumberInput';
+import { ZenModal } from '../ZenModal';
 
 interface LunarDateToolProps {
   countdowns: UtilityCountdownItem[];
@@ -83,6 +84,13 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
   const [cdDate, setCdDate] = useState('');
   const [cdIcon, setCdIcon] = useState('🎯');
   const [cdNote, setCdNote] = useState('');
+
+  // Quick Add Countdown directly from selected calendar date
+  const [calQuickCdOpen, setCalQuickCdOpen] = useState(false);
+  const [calQuickTitle, setCalQuickTitle] = useState('');
+  const [calQuickIcon, setCalQuickIcon] = useState('🎯');
+  const [calQuickNote, setCalQuickNote] = useState('');
+  const [calQuickSavedMsg, setCalQuickSavedMsg] = useState<string | null>(null);
 
   const selectedParts = parseIsoDate(selectedIso);
   const selectedWeekday = useMemo(() => {
@@ -260,7 +268,43 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
     setCdNote('');
   };
 
+  const handleQuickAddFromCalendar = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = calQuickTitle.trim();
+    if (!cleanTitle || !selectedIso) return;
+    const palette = ['#4bf070', '#f0c878', '#4dd0e1', '#ce93d8', '#ff8a80'];
+    const created: UtilityCountdownItem = {
+      id: `cd-${Date.now()}`,
+      title: cleanTitle,
+      targetDate: selectedIso,
+      icon: calQuickIcon || '🎯',
+      color: palette[countdowns.length % palette.length],
+      note: calQuickNote.trim() || undefined,
+    };
+    onChangeCountdowns([...countdowns, created]);
+    setCalQuickTitle('');
+    setCalQuickNote('');
+    setCalQuickCdOpen(false);
+    setCalQuickSavedMsg(`Đã thêm "${cleanTitle}" (${formatViIso(selectedIso)}) vào Đếm ngược!`);
+    window.setTimeout(() => setCalQuickSavedMsg(null), 4000);
+  };
+
   const todayMidnight = Date.parse(`${todayIso}T00:00:00`);
+
+  const countdownsByDate = useMemo(() => {
+    const map = new Map<string, UtilityCountdownItem[]>();
+    for (const cd of countdowns) {
+      const list = map.get(cd.targetDate) || [];
+      list.push(cd);
+      map.set(cd.targetDate, list);
+    }
+    return map;
+  }, [countdowns]);
+
+  const selectedDateCountdowns = countdownsByDate.get(selectedIso) || [];
+  const selectedDayDiffFromToday = Math.ceil(
+    (Date.parse(`${selectedIso}T00:00:00`) - todayMidnight) / 86400000
+  );
 
   const yearOptions = useMemo(() => {
     const yrs: number[] = [];
@@ -442,6 +486,157 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
                   ))}
                 </div>
               )}
+
+              {/* Direct Calendar -> Add to Important Countdown Action Strip */}
+              <div className="ut-lvn-cd-bar">
+                <div className="ut-lvn-cd-bar-left">
+                  <span className="ut-lvn-cd-diff-pill">
+                    {selectedDayDiffFromToday === 0
+                      ? '📍 Ngày hôm nay'
+                      : selectedDayDiffFromToday > 0
+                      ? `⏳ Còn ${selectedDayDiffFromToday} ngày nữa`
+                      : `🕰️ Đã qua ${Math.abs(selectedDayDiffFromToday)} ngày`}
+                  </span>
+
+                  {selectedDateCountdowns.map((cd) => (
+                    <span
+                      key={cd.id}
+                      className="ut-lvn-cd-existing-chip"
+                      style={{ borderColor: `${cd.color}66`, color: cd.color }}
+                    >
+                      {cd.icon} <strong>{cd.title}</strong>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeCountdowns(countdowns.filter((x) => x.id !== cd.id))
+                        }
+                        title="Xóa mốc đếm ngược này"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+
+                <div className="ut-lvn-cd-bar-right">
+                  {selectedDateCountdowns.length > 0 && (
+                    <button
+                      type="button"
+                      className="ut-mini-chip"
+                      onClick={() => setSubTab('COUNTDOWN')}
+                    >
+                      Xem tab Đếm ngược →
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ut-mini-chip is-gold-cta"
+                    onClick={() => {
+                      if (!calQuickTitle && selectedLunar.holidays[0]) {
+                        setCalQuickTitle(selectedLunar.holidays[0].name);
+                      }
+                      setCalQuickCdOpen(true);
+                    }}
+                  >
+                    <Plus size={13} />
+                    {`🎯 Thêm ${formatViIso(selectedIso)} vào Đếm ngược`}
+                  </button>
+                </div>
+              </div>
+
+              {calQuickSavedMsg && (
+                <div className="ut-lvn-cd-toast">
+                  <span>✅ {calQuickSavedMsg}</span>
+                  <button
+                    type="button"
+                    className="ut-mini-chip is-active"
+                    onClick={() => setSubTab('COUNTDOWN')}
+                  >
+                    Mở tab Đếm ngược →
+                  </button>
+                </div>
+              )}
+
+              <ZenModal
+                isOpen={calQuickCdOpen}
+                onClose={() => setCalQuickCdOpen(false)}
+                size="sm"
+                icon="🎯"
+                kicker="ĐẾM NGƯỢC MỐC QUAN TRỌNG"
+                title={`Thêm ngày ${formatViIso(selectedIso)} vào Đếm ngược`}
+                subtitle={`Âm lịch ${selectedLunar.day}/${selectedLunar.month} năm ${selectedLunar.yearCanChi}`}
+              >
+                <form
+                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+                  onSubmit={handleQuickAddFromCalendar}
+                >
+                  <div className="ut-chip-bar">
+                    {[
+                      { ic: '🎓', label: 'Thi HSK' },
+                      { ic: '🚀', label: 'Deadline dự án' },
+                      { ic: '🎂', label: 'Sinh nhật' },
+                      { ic: '✈️', label: 'Chuyến đi' },
+                    ].map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        className="ut-mini-chip"
+                        onClick={() => {
+                          setCalQuickIcon(p.ic);
+                          setCalQuickTitle(p.label);
+                        }}
+                      >
+                        {p.ic} {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '76px 1fr', gap: 8 }}>
+                    <select
+                      className="zen-input"
+                      value={calQuickIcon}
+                      onChange={(e) => setCalQuickIcon(e.target.value)}
+                      aria-label="Chọn biểu tượng"
+                    >
+                      {['🎯', '🏮', '🎓', '🎂', '🚀', '✈️', '🏆', '💼', '💪', '❤️'].map((ic) => (
+                        <option key={ic} value={ic}>
+                          {ic}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      className="zen-input"
+                      placeholder="Tên mốc quan trọng (VD: Thi HSK 4, Nhận lương, Sinh nhật...)"
+                      value={calQuickTitle}
+                      onChange={(e) => setCalQuickTitle(e.target.value)}
+                      autoFocus
+                      required
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    className="zen-input"
+                    placeholder="Ghi chú ngắn (tùy chọn)"
+                    value={calQuickNote}
+                    onChange={(e) => setCalQuickNote(e.target.value)}
+                  />
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="zen-btn zen-btn-ghost"
+                      onClick={() => setCalQuickCdOpen(false)}
+                    >
+                      Hủy
+                    </button>
+                    <button type="submit" className="zen-btn zen-btn-seal">
+                      <Plus size={14} /> Lưu mốc đếm ngược
+                    </button>
+                  </div>
+                </form>
+              </ZenModal>
             </div>
           </div>
 
@@ -510,6 +705,8 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
                 const isSpecialLunar = cell.lunar.day === 1 || cell.lunar.day === 15;
                 const primaryHoliday = cell.lunar.holidays[0];
                 const hasHoliday = Boolean(primaryHoliday);
+                const cellCds = countdownsByDate.get(cell.iso) || [];
+                const hasCountdown = cellCds.length > 0;
 
                 return (
                   <button
@@ -519,16 +716,24 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
                       isToday ? 'is-today' : ''
                     } ${isSel ? 'is-selected' : ''} ${
                       cell.isSunday || cell.lunar.hasOfficialPaidHoliday ? 'is-red-day' : ''
-                    }`}
+                    } ${hasCountdown ? 'has-countdown' : ''}`}
                     onClick={() => jumpToIso(cell.iso)}
                     title={`${formatViIso(cell.iso)} • Âm lịch: ${cell.lunar.day}/${cell.lunar.month} (${
                       cell.lunar.dayCanChi
                     }) • ${cell.lunar.dayStarName}${
                       primaryHoliday ? ` • ${primaryHoliday.name}` : ''
-                    }`}
+                    }${hasCountdown ? ` • 🎯 Mốc đếm ngược: ${cellCds.map((x) => x.title).join(', ')}` : ''}`}
                   >
                     <div className="ut-lvn-cell-top">
                       <span className="ut-lvn-cell-solar">{pad2(cell.day)}</span>
+                      {hasCountdown && (
+                        <span
+                          className="ut-lvn-cd-badge"
+                          title={`Đếm ngược: ${cellCds.map((x) => x.title).join(', ')}`}
+                        >
+                          {cellCds[0].icon}
+                        </span>
+                      )}
                       {cell.lunar.dayQuality === 'HOANG_DAO' && (
                         <span className="ut-lvn-dot is-hd" title={cell.lunar.dayStarName} />
                       )}
@@ -545,14 +750,20 @@ export const LunarDateTool: React.FC<LunarDateToolProps> = ({
 
                     <div
                       className={`ut-lvn-cell-foot ${
-                        hasHoliday
+                        hasCountdown
+                          ? 'is-countdown'
+                          : hasHoliday
                           ? primaryHoliday.category === 'OFFICIAL_PAID'
                             ? 'is-paid-holiday'
                             : 'is-holiday'
                           : ''
                       }`}
                     >
-                      {hasHoliday ? primaryHoliday.shortName : cell.lunar.dayCanChi}
+                      {hasCountdown
+                        ? cellCds[0].title
+                        : hasHoliday
+                        ? primaryHoliday.shortName
+                        : cell.lunar.dayCanChi}
                     </div>
                   </button>
                 );

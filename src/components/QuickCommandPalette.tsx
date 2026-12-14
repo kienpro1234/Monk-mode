@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
+  Brain,
   CornerDownLeft,
+  Dumbbell,
   Flame,
   Lightbulb,
   Mountain,
@@ -16,15 +18,20 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BrainDrillId,
+  BrainSubTab,
   DailyStrikeTodoEntity,
   MonkDatabaseSchema,
+  MuscleGroupId,
   SIDE_QUEST_GOAL_ID,
   UtilityToolId,
 } from '../types/models';
+import { MUSCLE_GROUPS_11 } from '../data/fitnessData';
+import { BRAIN_DRILL_IDS, BRAIN_DRILLS_META } from '../services/brainGymEngine';
 
 export interface QuickCommandTarget {
   id: string;
-  group: 'TAB' | 'MOUNTAIN' | 'STRIKE' | 'OPT_NOTE' | 'BOOK' | 'NOTE';
+  group: 'TAB' | 'MOUNTAIN' | 'STRIKE' | 'OPT_NOTE' | 'BOOK' | 'NOTE' | 'FITNESS' | 'BRAIN';
   title: string;
   subtitle: string;
   shortcut?: string;
@@ -51,6 +58,14 @@ interface QuickCommandPaletteProps {
   onOpenToolsHub?: (toolId?: UtilityToolId) => void;
   onOpenNotesHub?: (subTab?: 'OVERVIEW' | 'DIARY' | 'MINDSET' | 'HACKS') => void;
   onOpenPasswordVault?: () => void;
+  onOpenFitnessHub?: (
+    subTab?: 'ANATOMY' | 'EXERCISES' | 'WORKOUT' | 'AUDIT' | 'PROGRESS',
+    muscleId?: MuscleGroupId
+  ) => void;
+  onOpenBrainGym?: (
+    subTab?: BrainSubTab,
+    launch?: { mode: 'SINGLE' | 'DAILY_CIRCUIT'; drillId: BrainDrillId }
+  ) => void;
   onSelectGoal: (goalId: string) => void;
   onEnterFocusStrike: (strike: DailyStrikeTodoEntity) => void;
   onOpenReflectionJournal?: () => void;
@@ -65,6 +80,8 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   onOpenToolsHub,
   onOpenNotesHub,
   onOpenPasswordVault,
+  onOpenFitnessHub,
+  onOpenBrainGym,
   onSelectGoal,
   onEnterFocusStrike,
   onOpenReflectionJournal,
@@ -218,11 +235,11 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
               onSelect: () => onOpenToolsHub('LUNAR_DATE'),
             },
             {
-              id: 'app-tools-calc',
+              id: 'app-tools-salary-calc',
               group: 'TAB' as const,
-              title: '🧮 Tiện Ích: Lương Gross↔Net VN, Chia Bill, Lãi Kép & Trả Góp',
-              subtitle: 'Bộ 4 máy tính đời sống chuẩn quy định BHXH & Thuế TNCN Việt Nam',
-              onSelect: () => onOpenToolsHub('SMART_CALC'),
+              title: '💰 Tiện Ích: Tính Lương Thực Nhận Công Ty (OT 150% / 200% / 390%, Ca Đêm)',
+              subtitle: 'Tính Lương CB + Phụ cấp (nhà ở, hiệu suất, chuyên cần...) + Tăng ca + Ca đêm − Khấu trừ',
+              onSelect: () => onOpenToolsHub('SALARY_CALC'),
             },
             {
               id: 'app-tools-ambient',
@@ -320,6 +337,90 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
             },
           ]
         : []),
+      ...(onOpenFitnessHub
+        ? [
+            {
+              id: 'app-fitness-anatomy',
+              group: 'FITNESS' as const,
+              title: '💪 Thể Hình 11 Nhóm Cơ (Body Forge — Bản Đồ Giải Phẫu & Insight)',
+              subtitle: 'Bản đồ cơ thể 2 mặt, giải phẫu 11 nhóm cơ, bản đồ nhiệt hiệp tuần & 44+ bài tập',
+              shortcut: 'Alt+6',
+              onSelect: () => onOpenFitnessHub('ANATOMY'),
+            },
+            {
+              id: 'app-fitness-workout',
+              group: 'FITNESS' as const,
+              title: '🔥 Thể Hình: Phòng Tập & Ghi Hiệp Trực Tiếp',
+              subtitle: 'Chọn giáo án Push/Pull/Legs, Upper/Lower, Tại Nhà hoặc Cứu Trợ nhóm cơ bỏ quên',
+              onSelect: () => onOpenFitnessHub('WORKOUT'),
+            },
+            {
+              id: 'app-fitness-audit',
+              group: 'FITNESS' as const,
+              title: '📋 Thể Hình: Bảng Kiểm Toán 11 Nhóm Cơ & Lịch Tuần',
+              subtitle: 'Phát hiện nhóm cơ bị bỏ quên (0 hiệp), cảnh báo lệch Đùi Trước/Đùi Sau & lịch chia buổi',
+              onSelect: () => onOpenFitnessHub('AUDIT'),
+            },
+            {
+              id: 'app-fitness-exercises',
+              group: 'FITNESS' as const,
+              title: '🏋️ Thể Hình: Thư Viện 44+ Bài Tập (Gym & Tại Nhà)',
+              subtitle: 'Tra cứu kỹ thuật chuẩn Form Cues, lỗi sai cần tránh & bài tập cho từng bó cơ',
+              onSelect: () => onOpenFitnessHub('EXERCISES'),
+            },
+            ...MUSCLE_GROUPS_11.map((m) => ({
+              id: `app-fitness-muscle-${m.id}`,
+              group: 'FITNESS' as const,
+              title: `🧬 Nhóm Cơ #${m.order}: ${m.nameVi} (${m.nameEn})`,
+              subtitle: m.goldenRule,
+              onSelect: () => onOpenFitnessHub('ANATOMY', m.id),
+            })),
+          ]
+        : []),
+      ...(onOpenBrainGym
+        ? [
+            {
+              id: 'app-brain-arena',
+              group: 'BRAIN' as const,
+              title: '🧠 Luyện Não Khoa Học (MindSharp — Phòng Tập 6 Bài)',
+              subtitle: 'Tính nhẩm siêu tốc, Dual N-Back, Stroop, Chuyển ngữ cảnh, Suy luận Logic & Trí nhớ',
+              shortcut: 'Alt+7',
+              onSelect: () => onOpenBrainGym('ARENA'),
+            },
+            {
+              id: 'app-brain-sprint-3m',
+              group: 'BRAIN' as const,
+              title: '🔥 Luyện Não: Khởi Động Não 3 Phút (3 Chặng Liên Hoàn)',
+              subtitle: 'Vào tập ngay 60s Tính nhẩm → 60s Chuyển ngữ cảnh → 60s Logic để xóa úng não',
+              onSelect: () =>
+                onOpenBrainGym('ARENA', { mode: 'DAILY_CIRCUIT', drillId: 'SPEED_MATH' }),
+            },
+            {
+              id: 'app-brain-profile',
+              group: 'BRAIN' as const,
+              title: '📊 Luyện Não: Hồ Sơ & Biểu Đồ Radar 5 Trụ Cột',
+              subtitle: 'Xem Brain Index, tốc độ phản xạ (ms), Switch Cost & lịch sử phiên luyện',
+              onSelect: () => onOpenBrainGym('PROFILE'),
+            },
+            {
+              id: 'app-brain-science',
+              group: 'BRAIN' as const,
+              title: '🔬 Luyện Não: 6 Bí Kíp Tính Nhẩm & Khoa Học Thần Kinh',
+              subtitle: 'Công thức tách số nhanh từ trái sang phải, ghép phần trăm & chống úng não',
+              onSelect: () => onOpenBrainGym('SCIENCE'),
+            },
+            ...BRAIN_DRILL_IDS.map((drillId) => {
+              const dm = BRAIN_DRILLS_META[drillId];
+              return {
+                id: `app-brain-drill-${drillId}`,
+                group: 'BRAIN' as const,
+                title: `${dm.icon} Tập Ngay: ${dm.title}`,
+                subtitle: dm.benefit,
+                onSelect: () => onOpenBrainGym('ARENA', { mode: 'SINGLE', drillId }),
+              };
+            }),
+          ]
+        : []),
     ];
 
     (db.peakGoals || []).forEach((g, idx) => {
@@ -406,6 +507,8 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
     onSelectOuterTab,
     onOpenNotesHub,
     onOpenPasswordVault,
+    onOpenFitnessHub,
+    onOpenBrainGym,
     onSelectGoal,
     onEnterFocusStrike,
     onOpenReflectionJournal,
@@ -431,6 +534,8 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   const renderIcon = (item: QuickCommandTarget) => {
     if (item.group === 'MOUNTAIN') return <Mountain size={16} color="#5BAE93" />;
     if (item.group === 'STRIKE') return <Swords size={16} color="#f0c878" />;
+    if (item.group === 'FITNESS') return <Dumbbell size={16} color="#FF9F43" />;
+    if (item.group === 'BRAIN') return <Brain size={16} color="#38bdf8" />;
     if (item.group === 'BOOK' || item.id === 'tab-reading') return <BookOpen size={16} color="#7DBFA8" />;
     if (item.group === 'OPT_NOTE') return <Lightbulb size={16} color="#ffca28" />;
     if (item.id === 'tab-audit') return <PieChart size={16} color="#4dd0e1" />;

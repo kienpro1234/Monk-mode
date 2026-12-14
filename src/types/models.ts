@@ -116,6 +116,7 @@ export interface FocusSessionLogEntity {
   activityType: TodoActivityType;
   goalId?: string;
   strikeId?: string;
+  budgetSubTaskId?: string; // Gắn với Pomodoro con của Việc vặt (nếu có)
   title: string;
   source: 'POMODORO_FULL' | 'POMODORO_EARLY_FINISH' | 'MANUAL_LOG';
 }
@@ -309,6 +310,7 @@ export interface DailyStrikeTodoEntity {
   completedAt?: number;
   isMitToday?: boolean; // Nhiệm vụ quan trọng nhất bắt buộc xong trong ngày (MIT)
   linkedBookId?: string; // Gắn trực tiếp với quyển sách trong Thư Phòng Sách (nếu khởi chạy từ sách)
+  budgetSubTaskId?: string; // Gắn trực tiếp với Pomodoro con trong mục Việc vặt của Quỹ ngày
 }
 
 export interface ReflectionJournalEntity {
@@ -330,6 +332,7 @@ export type ViolationType =
   | 'MISSED_RITUAL'
   | 'REPEATED_RITUAL_SKIP'
   | 'UNFINISHED_STRIKE'
+  | 'UNFINISHED_BUDGET'
   | 'MISSED_JOURNAL'
   | 'EMPTY_DAY'
   | 'POW_POMODORO_ABANDONED'
@@ -550,7 +553,7 @@ export interface BookEntity {
   updatedAt: number;
 }
 
-export type SuperAppId = 'MONK' | 'CHINESE' | 'TOOLS' | 'NOTES' | 'VAULT';
+export type SuperAppId = 'MONK' | 'CHINESE' | 'TOOLS' | 'NOTES' | 'VAULT' | 'FITNESS' | 'BRAIN';
 
 export type CurrencyChartRange = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '2Y';
 
@@ -576,7 +579,8 @@ export type UtilityToolId =
   | 'PRO_CALC'
   | 'UNIT_CLOCK'
   | 'LUNAR_DATE'
-  | 'SMART_CALC'
+  | 'SALARY_CALC'
+  | 'SMART_CALC' // legacy alias normalized to SALARY_CALC
   | 'AMBIENT'
   | 'WELLNESS'
   | 'SCRATCHPAD'
@@ -584,6 +588,78 @@ export type UtilityToolId =
   | 'CHINESE_TOOLS'
   | 'WHEEL'
   | 'TAROT';
+
+export interface SalaryAllowanceItem {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export interface UtilitySalaryConfig {
+  baseSalary: number;
+  standardWorkDays: number; // VD: 26, 24, 22
+  hoursPerDay: number; // VD: 8
+  actualWorkDays: number; // Mặc định = standardWorkDays
+  useCustomHourlyRate?: boolean;
+  customHourlyRate?: number;
+  allowances: SalaryAllowanceItem[];
+  ot150Hours: number;
+  ot200Hours: number;
+  ot390Hours: number;
+  nightAllowanceMode: 'DIRECT' | 'BY_SHIFTS' | 'BY_HOURS_PCT';
+  nightAllowanceDirect: number;
+  nightShiftCount: number;
+  nightShiftRate: number;
+  nightHours: number;
+  nightHourPct: number; // VD: 30 (%)
+  deductInsurance: number;
+  deductTax: number;
+  deductOther: number;
+}
+
+export interface UtilitySalaryRecord {
+  id: string;
+  monthLabel: string; // VD: "12/2026"
+  savedAt: number;
+  baseSalaryActual: number;
+  totalAllowances: number;
+  totalOvertime: number;
+  nightAllowance: number;
+  grossTotal: number;
+  totalDeductions: number;
+  netTakeHome: number;
+  otSummary: string;
+  note?: string;
+}
+
+export interface DailyBudgetSubTask {
+  id: string;
+  title: string; // VD: "Tắm rửa", "Dọn phòng", "Giặt áo quần"
+  targetMins: number; // VD: 15, 20, 30
+  icon?: string;
+  createdAt: number;
+}
+
+export interface DailyMountainBudgetAllocation {
+  id: string;
+  goalId: string; // PeakGoal id, SIDE_QUEST_GOAL_ID, hoặc custom bucket id
+  title: string;
+  icon: string;
+  activityType: TodoActivityType;
+  targetMins: number;
+  subTasks?: DailyBudgetSubTask[]; // Danh sách Pomodoro con dành cho mục loại Việc vặt (CHORE)
+  /** true = Nhiệm vụ tranh thủ làm thêm ngoài khung giờ quỹ chính thức (không trừ quỹ chính, không phạt Luật 1) */
+  isBonusOffWindow?: boolean;
+}
+
+export interface DailyMountainBudgetPlan {
+  date: string; // YYYY-MM-DD (shift date)
+  returnHomeTime: string; // VD: "19:00"
+  bedTime: string; // VD: "23:00"
+  totalFreeMins: number; // VD: 240
+  allocations: DailyMountainBudgetAllocation[];
+  updatedAt: number;
+}
 
 export type TarotSpreadId =
   | 'DAILY'
@@ -663,6 +739,8 @@ export interface ToolsHubData {
   wheelOptions?: string[];
   wheelPresets?: UtilityWheelPreset[];
   tarotReadings?: UtilityTarotReading[];
+  salaryConfig?: UtilitySalaryConfig;
+  salaryRecords?: UtilitySalaryRecord[];
 }
 
 export type VaultItemCategory = 'LOGIN' | 'CARD' | 'API_KEY' | 'SECURE_NOTE';
@@ -999,6 +1077,182 @@ export interface FinanceHubData {
   debts: FinanceDebtRecord[];
 }
 
+export type MuscleGroupId =
+  | 'shoulders'
+  | 'chest'
+  | 'back'
+  | 'biceps'
+  | 'triceps'
+  | 'forearms'
+  | 'abs'
+  | 'glutes'
+  | 'quads'
+  | 'hamstrings'
+  | 'calves';
+
+export type ExerciseEquipment = 'BARBELL' | 'DUMBBELL' | 'CABLE' | 'MACHINE' | 'BODYWEIGHT';
+
+export type ExerciseMovementPattern = 'PUSH' | 'PULL' | 'LEGS_HIP' | 'CORE_ISO';
+
+export type ExerciseDifficulty = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
+
+export interface FitnessExercise {
+  id: string;
+  nameVi: string;
+  nameEn: string;
+  primaryMuscle: MuscleGroupId;
+  secondaryMuscles: MuscleGroupId[];
+  subPartLabel: string;
+  equipment: ExerciseEquipment;
+  pattern: ExerciseMovementPattern;
+  difficulty: ExerciseDifficulty;
+  recommendedSetsReps: string;
+  restSeconds: number;
+  whyItWorks: string;
+  formCues: string[];
+  commonMistakes: string[];
+  breathingCue: string;
+  isHomeFriendly?: boolean;
+  isVideoFeatured?: boolean;
+  isCustom?: boolean;
+  createdAt?: number;
+}
+
+export interface WorkoutSetLog {
+  id: string;
+  weightKg: number;
+  reps: number;
+  completed: boolean;
+  isWarmup?: boolean;
+}
+
+export interface WorkoutExerciseLog {
+  id: string;
+  exerciseId: string;
+  exerciseName: string;
+  primaryMuscle: MuscleGroupId;
+  sets: WorkoutSetLog[];
+  note?: string;
+}
+
+export interface WorkoutSessionLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  templateId?: string;
+  startedAt: number;
+  finishedAt: number;
+  durationMins: number;
+  exercises: WorkoutExerciseLog[];
+  totalVolumeKg: number;
+  totalCompletedSets: number;
+  xpEarned: number;
+  musclesTrained: MuscleGroupId[];
+  note?: string;
+}
+
+export interface ActiveWorkoutDraft {
+  id: string;
+  title: string;
+  templateId?: string;
+  startedAt: number;
+  exercises: WorkoutExerciseLog[];
+  note?: string;
+}
+
+export interface WeeklySplitDayPlan {
+  dayOfWeek: number; // 1=T2 ... 6=T7, 0=CN
+  title: string;
+  templateId?: string;
+  focusMuscles: MuscleGroupId[];
+  isRestDay?: boolean;
+}
+
+export interface BodyMetricRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  weightKg?: number;
+  bodyFatPct?: number;
+  waistCm?: number;
+  note?: string;
+  createdAt: number;
+}
+
+export interface FitnessHubData {
+  weightUnit: 'kg' | 'lb';
+  weeklyTargets?: Partial<Record<MuscleGroupId, number>>;
+  checklistExercises?: Partial<Record<MuscleGroupId, string[]>>;
+  workoutLogs: WorkoutSessionLog[];
+  activeWorkout?: ActiveWorkoutDraft | null;
+  customExercises?: FitnessExercise[];
+  favoriteExerciseIds?: string[];
+  selectedSplitPresetId?: string;
+  weeklySplitPlan?: WeeklySplitDayPlan[];
+  bodyMetrics?: BodyMetricRecord[];
+  syncToMonkTimeAudit?: boolean;
+}
+
+/* =========================================================================
+   MINI-APP #7: BRAIN GYM — LUYỆN NÃO KHOA HỌC (MINDSHARP)
+   ========================================================================= */
+
+export type BrainDrillId =
+  | 'SPEED_MATH'
+  | 'DUAL_N_BACK'
+  | 'STROOP_SWITCH'
+  | 'TASK_SWITCH'
+  | 'LOGIC_MATRIX'
+  | 'MEMORY_SPAN';
+
+export type BrainPillarId =
+  | 'ARITHMETIC'
+  | 'WORKING_MEMORY'
+  | 'INHIBITION'
+  | 'LOGIC'
+  | 'AGILITY';
+
+export type BrainSubTab = 'ARENA' | 'PROFILE' | 'SCIENCE';
+
+export interface BrainDrillProgress {
+  level: number; // Adaptive difficulty level 1..10 (or N=1..5 for Dual N-Back)
+  xp: number;
+  bestScore: number;
+  bestAccuracyPct: number;
+  bestAvgReactionMs: number | null;
+  bestSwitchCostMs?: number | null;
+  sessionsCount: number;
+  lastPlayedDate: string | null;
+}
+
+export interface BrainTrainingSessionRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  drillId: BrainDrillId;
+  isDailyCircuit?: boolean;
+  durationSecs: number;
+  score: number;
+  accuracyPct: number; // 0..100
+  avgReactionMs: number;
+  switchCostMs?: number | null; // For TASK_SWITCH & STROOP_SWITCH
+  levelBefore: number;
+  levelAfter: number;
+  correctCount: number;
+  totalCount: number;
+  maxCombo: number;
+  nBackLevel?: number;
+  loggedAt: number;
+}
+
+export interface BrainHubData {
+  drillProgress: Record<BrainDrillId, BrainDrillProgress>;
+  sessions: BrainTrainingSessionRecord[];
+  dailyGoalMins: number;
+  dailyCircuitCompletedDates: string[];
+  soundEnabled: boolean;
+  mathInputMode: 'CHOICE' | 'TYPING';
+  autoSyncToMonkAudit: boolean;
+}
+
 export interface MonkDatabaseSchema {
   session: AscentSessionEntity;
   peakGoals: PeakGoalEntity[];
@@ -1016,6 +1270,8 @@ export interface MonkDatabaseSchema {
   dailyWorkShiftLogs?: Record<string, DailyWorkShiftRecord>;
   dailySleepLogs?: Record<string, DailySleepRecord>;
   dailyBriefings?: Record<string, DailyBriefingRecord>;
+  dailyMountainBudgets?: Record<string, DailyMountainBudgetPlan>;
+  lastMountainBudgetTemplate?: DailyMountainBudgetPlan | null;
   books?: BookEntity[];
   bookReadingLogs?: BookReadingSessionLog[];
   readingDailyGoalPages?: number;
@@ -1025,6 +1281,8 @@ export interface MonkDatabaseSchema {
   financeHub?: unknown; // Legacy preserved passively for backward compatibility
   notesHub?: NotesHubData;
   passwordVault?: EncryptedPasswordVaultEnvelope | null;
+  fitnessHub?: FitnessHubData;
+  brainHub?: BrainHubData;
 }
 
 export type ConfirmDeleteTarget =

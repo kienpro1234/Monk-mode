@@ -54,8 +54,10 @@ import { DurationHMInput, formatDurationHM } from '../components/DurationHMInput
 import { TimeHMInput } from '../components/TimeHMInput';
 import { SuggestedReturnHomeInfo } from '../services/desktopBridge';
 import { analyzeShiftChronotype } from '../services/chronotypeEngine';
+import { MountainTimeStatsPanel } from '../components/MountainTimeStatsPanel';
+import { ZenModal } from '../components/ZenModal';
 
-type TimeAuditSubTab = 'TODAY_REALTIME' | 'CHARTS' | 'WEEKLY_REVIEW' | 'CHRONOTYPE';
+export type TimeAuditSubTab = 'TODAY_REALTIME' | 'MOUNTAIN_STATS' | 'CHARTS' | 'WEEKLY_REVIEW' | 'CHRONOTYPE';
 
 interface TimeAuditViewProps {
   db: MonkDatabaseSchema;
@@ -65,6 +67,8 @@ interface TimeAuditViewProps {
   dayShiftStartTime: string;
   nightShiftStartTime: string;
   liveActiveSession: LiveActiveSessionInput | null;
+  initialSubTab?: TimeAuditSubTab;
+  initialSubTabNonce?: number;
   suggestedReturnHome?: SuggestedReturnHomeInfo | null;
   onDismissReturnHomeSuggestion?: (shiftDateStr: string) => void;
   onAddManualTimeLog: (params: {
@@ -80,6 +84,7 @@ interface TimeAuditViewProps {
   onOpenSleepModal?: () => void;
   onGoToAIScheduleTab: () => void;
   onSelectGoal: (goalId: string) => void;
+  onOpenReflectionJournal?: () => void;
   isPomoRunning?: boolean;
   pomoIdleStatus?: PomoIdleReminderStatus;
   onOpenPomoReminder?: () => void;
@@ -97,6 +102,8 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
   dayShiftStartTime,
   nightShiftStartTime,
   liveActiveSession,
+  initialSubTab,
+  initialSubTabNonce,
   suggestedReturnHome,
   onDismissReturnHomeSuggestion,
   onAddManualTimeLog,
@@ -107,6 +114,7 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
   onOpenSleepModal,
   onGoToAIScheduleTab,
   onSelectGoal,
+  onOpenReflectionJournal,
   isPomoRunning,
   pomoIdleStatus: pomoIdleStatusProp,
   onOpenPomoReminder,
@@ -124,7 +132,15 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
       }),
     [pomoIdleStatusProp, db, nowTick, isPomoRunning, liveActiveSession]
   );
-  const [activeSubTab, setActiveSubTab] = useState<TimeAuditSubTab>('TODAY_REALTIME');
+  const [activeSubTab, setActiveSubTab] = useState<TimeAuditSubTab>(
+    initialSubTab || 'TODAY_REALTIME'
+  );
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveSubTab(initialSubTab);
+    }
+  }, [initialSubTab, initialSubTabNonce]);
   const [rangeMode, setRangeMode] = useState<TimeAuditRangeMode>('WEEK');
   const [anchorDateStr, setAnchorDateStr] = useState<string>(todayStr);
   const [hoveredBucket, setHoveredBucket] = useState<RangeBucketItem | null>(null);
@@ -357,6 +373,22 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
           <button
             type="button"
             role="tab"
+            aria-selected={activeSubTab === 'MOUNTAIN_STATS'}
+            className={`laws-subtab-btn ${activeSubTab === 'MOUNTAIN_STATS' ? 'active' : ''}`}
+            onClick={() => setActiveSubTab('MOUNTAIN_STATS')}
+          >
+            <div className="laws-subtab-top">
+              <Zap size={16} />
+              <span className="laws-subtab-name">⛰️ Thống Kê Thời Gian Leo Núi</span>
+            </div>
+            <span className="laws-subtab-pill pill-ok">
+              Theo từng Ngọn Núi &amp; Hoạt động
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeSubTab === 'CHARTS'}
             className={`laws-subtab-btn ${activeSubTab === 'CHARTS' ? 'active' : ''}`}
             onClick={() => setActiveSubTab('CHARTS')}
@@ -402,6 +434,21 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
             </span>
           </button>
         </div>
+
+        {/* ============================================================
+            SUB-TAB: MOUNTAIN TIME STATS (PER PEAK GOAL ANALYTICS)
+           ============================================================ */}
+        {activeSubTab === 'MOUNTAIN_STATS' && (
+          <MountainTimeStatsPanel
+            db={db}
+            todayStr={todayStr}
+            activeShiftMode={activeShiftMode}
+            nightShiftStartTime={nightShiftStartTime}
+            liveActiveSession={liveActiveSession}
+            onSelectGoal={onSelectGoal}
+            onOpenReflectionJournal={onOpenReflectionJournal}
+          />
+        )}
 
         {/* ============================================================
             SUB-TAB 1: TODAY REALTIME AUDIT
@@ -551,8 +598,8 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Quick 1-click actions when NOT confirmed yet (or editing) */}
-                  {(!bb.hasConfirmedWorkShift || showManualWorkEditor) && (
+                  {/* Quick 1-click actions when NOT confirmed yet */}
+                  {!bb.hasConfirmedWorkShift && (
                     <div className="work-checkin-actions-wrap">
                       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                         <button
@@ -610,128 +657,153 @@ export const TimeAuditView: React.FC<TimeAuditViewProps> = React.memo(({
                           type="button"
                           className="zen-btn zen-btn-ghost"
                           style={{ fontSize: 12.5 }}
-                          onClick={() => setShowManualWorkEditor((v) => !v)}
+                          onClick={() => setShowManualWorkEditor(true)}
                         >
-                          <Clock size={14} />{' '}
-                          {showManualWorkEditor
-                            ? 'Ẩn nhập giờ đi làm thủ công'
-                            : 'Hoặc tự nhập giờ bắt đầu / kết thúc...'}
+                          <Clock size={14} /> Hoặc tự nhập giờ bắt đầu / kết thúc...
                         </button>
                       </div>
-
-                      {(showManualWorkEditor || !nowArrivalInfo.isPlausibleArrival) && (
-                        <div className="work-manual-editor-box">
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                            <button
-                              type="button"
-                              className={`pomo-preset-btn ${
-                                manualWorkInputMode === 'CLOCK_RANGE' ? 'active' : ''
-                              }`}
-                              onClick={() => setManualWorkInputMode('CLOCK_RANGE')}
-                            >
-                              Nhập Từ giờ → Đến giờ
-                            </button>
-                            <button
-                              type="button"
-                              className={`pomo-preset-btn ${
-                                manualWorkInputMode === 'DURATION_HM' ? 'active' : ''
-                              }`}
-                              onClick={() => setManualWorkInputMode('DURATION_HM')}
-                            >
-                              Nhập Số tiếng &amp; Số phút đi làm
-                            </button>
-                          </div>
-
-                          <div className="ai-editor-form-grid">
-                            {manualWorkInputMode === 'CLOCK_RANGE' ? (
-                              <>
-                                <div>
-                                  <label className="zen-label">Giờ bắt đầu đi làm (24h)</label>
-                                  <TimeHMInput
-                                    value={workStartDraft}
-                                    onChange={setWorkStartDraft}
-                                    ariaLabel="Giờ bắt đầu đi làm"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="zen-label">Giờ đi làm về tới nhà (24h)</label>
-                                  <TimeHMInput
-                                    value={workEndDraft}
-                                    onChange={setWorkEndDraft}
-                                    ariaLabel="Giờ đi làm về tới nhà"
-                                  />
-                                </div>
-                              </>
-                            ) : (
-                              <div>
-                                <label className="zen-label">Tổng thời gian đi làm (Tiếng + Phút)</label>
-                                <DurationHMInput
-                                  valueMins={manualWorkTotalMins}
-                                  minMins={0}
-                                  maxHours={18}
-                                  onChangeMins={setManualWorkTotalMins}
-                                />
-                              </div>
-                            )}
-
-                            <div>
-                              <label className="zen-label">Khóa chuẩn bị trước làm &amp; Giờ ngủ</label>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                <label style={{ fontSize: 12, color: '#d0ccc0', display: 'flex', gap: 6, alignItems: 'center' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={includePrepLockDraft}
-                                    onChange={(e) => setIncludePrepLockDraft(e.target.checked)}
-                                  />
-                                  Trừ 1 tiếng (1h) chuẩn bị trước khi đi làm
-                                </label>
-                                <label style={{ fontSize: 12, color: '#d0ccc0', display: 'flex', gap: 6, alignItems: 'center' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={useCustomSleepDraft}
-                                    onChange={(e) => setUseCustomSleepDraft(e.target.checked)}
-                                  />
-                                  Chỉnh riêng giờ ngủ hôm nay (thay cho Lịch AI)
-                                </label>
-                                {useCustomSleepDraft && (
-                                  <DurationHMInput
-                                    valueMins={customSleepTotalMins}
-                                    minMins={0}
-                                    maxHours={16}
-                                    onChangeMins={setCustomSleepTotalMins}
-                                  />
-                                )}
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end' }}>
-                              <button
-                                type="button"
-                                className="zen-btn zen-btn-seal"
-                                onClick={() => {
-                                  onConfirmWorkShift({
-                                    date: todayStr,
-                                    shiftMode: activeShiftMode,
-                                    workStartTime: workStartDraft,
-                                    workEndTime:
-                                      manualWorkInputMode === 'CLOCK_RANGE' ? workEndDraft : undefined,
-                                    workDurationMins: manualWorkComputedMins,
-                                    prepLockMins: includePrepLockDraft ? 60 : 0,
-                                    sleepOverrideMins: buildSleepOverride(),
-                                    isDayOffNoWork: manualWorkComputedMins === 0,
-                                    confirmedAt: Date.now(),
-                                  });
-                                  setShowManualWorkEditor(false);
-                                }}
-                              >
-                                <Check size={15} /> Lưu Giờ Làm ({formatMinsHuman(manualWorkComputedMins)})
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   )}
+
+                  {/* CLEAN MODAL FOR MANUAL WORK SHIFT / SLEEP EDITING */}
+                  <ZenModal
+                    isOpen={showManualWorkEditor}
+                    onClose={() => setShowManualWorkEditor(false)}
+                    size="md"
+                    icon="🕒"
+                    kicker="CHẤM CÔNG CA LÀM & NGỦ"
+                    title="Nhập Thủ Công Giờ Đi Làm / Giờ Ngủ Hôm Nay"
+                    subtitle="Dùng để tính chuẩn quỹ thời gian rảnh thực tế trong ngày."
+                  >
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`pomo-preset-btn ${
+                          manualWorkInputMode === 'CLOCK_RANGE' ? 'active' : ''
+                        }`}
+                        onClick={() => setManualWorkInputMode('CLOCK_RANGE')}
+                      >
+                        Nhập Từ giờ → Đến giờ
+                      </button>
+                      <button
+                        type="button"
+                        className={`pomo-preset-btn ${
+                          manualWorkInputMode === 'DURATION_HM' ? 'active' : ''
+                        }`}
+                        onClick={() => setManualWorkInputMode('DURATION_HM')}
+                      >
+                        Nhập Số tiếng &amp; Số phút đi làm
+                      </button>
+                    </div>
+
+                    {manualWorkInputMode === 'CLOCK_RANGE' ? (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                        <div>
+                          <label className="zen-label">Giờ bắt đầu đi làm (24h)</label>
+                          <TimeHMInput
+                            value={workStartDraft}
+                            onChange={setWorkStartDraft}
+                            ariaLabel="Giờ bắt đầu đi làm"
+                          />
+                        </div>
+                        <div>
+                          <label className="zen-label">Giờ đi làm về tới nhà (24h)</label>
+                          <TimeHMInput
+                            value={workEndDraft}
+                            onChange={setWorkEndDraft}
+                            ariaLabel="Giờ đi làm về tới nhà"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="zen-label">Tổng thời gian đi làm (Tiếng + Phút)</label>
+                        <DurationHMInput
+                          valueMins={manualWorkTotalMins}
+                          minMins={0}
+                          maxHours={18}
+                          onChangeMins={setManualWorkTotalMins}
+                        />
+                      </div>
+                    )}
+
+                    <div className="dmb-mod-section">
+                      <label className="zen-label">Khóa chuẩn bị trước làm &amp; Giờ ngủ</label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <label
+                          style={{
+                            fontSize: 12.5,
+                            color: '#d0ccc0',
+                            display: 'flex',
+                            gap: 8,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={includePrepLockDraft}
+                            onChange={(e) => setIncludePrepLockDraft(e.target.checked)}
+                          />
+                          Trừ 1 tiếng (1h) chuẩn bị trước khi đi làm
+                        </label>
+                        <label
+                          style={{
+                            fontSize: 12.5,
+                            color: '#d0ccc0',
+                            display: 'flex',
+                            gap: 8,
+                            alignItems: 'center',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={useCustomSleepDraft}
+                            onChange={(e) => setUseCustomSleepDraft(e.target.checked)}
+                          />
+                          Chỉnh riêng giờ ngủ hôm nay (thay cho Lịch AI)
+                        </label>
+                        {useCustomSleepDraft && (
+                          <DurationHMInput
+                            valueMins={customSleepTotalMins}
+                            minMins={0}
+                            maxHours={16}
+                            onChangeMins={setCustomSleepTotalMins}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="zen-btn zen-btn-ghost"
+                        onClick={() => setShowManualWorkEditor(false)}
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        className="zen-btn zen-btn-seal"
+                        onClick={() => {
+                          onConfirmWorkShift({
+                            date: todayStr,
+                            shiftMode: activeShiftMode,
+                            workStartTime: workStartDraft,
+                            workEndTime:
+                              manualWorkInputMode === 'CLOCK_RANGE' ? workEndDraft : undefined,
+                            workDurationMins: manualWorkComputedMins,
+                            prepLockMins: includePrepLockDraft ? 60 : 0,
+                            sleepOverrideMins: buildSleepOverride(),
+                            isDayOffNoWork: manualWorkComputedMins === 0,
+                            confirmedAt: Date.now(),
+                          });
+                          setShowManualWorkEditor(false);
+                        }}
+                      >
+                        <Check size={15} /> Lưu Giờ Làm ({formatMinsHuman(manualWorkComputedMins)})
+                      </button>
+                    </div>
+                  </ZenModal>
 
                   {/* Post-Work Anti-Idle Pomodoro Guard Strip */}
                   {bb.hasConfirmedWorkShift && (

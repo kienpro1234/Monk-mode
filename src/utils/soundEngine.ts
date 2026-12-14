@@ -353,6 +353,129 @@ class ZenSoundEngine {
       this.ambientMode = 'OFF';
     }
   }
+
+  /**
+   * Brain Gym: Âm báo trả lời đúng (pitch tăng nhẹ theo combo)
+   */
+  public playBrainHit(combo = 1, volume = 0.45) {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+      const semitoneBoost = Math.min(10, Math.max(0, combo - 1));
+      const baseFreq = 523.25 * Math.pow(2, semitoneBoost / 24); // C5 climbing subtly
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.08);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(volume * 0.42, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  /**
+   * Brain Gym: Âm báo trả lời sai (nhẹ nhàng, không gắt)
+   */
+  public playBrainMiss(volume = 0.42) {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(145, now + 0.14);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(volume * 0.4, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Brain Gym: Nốt nhạc riêng biệt cho Dual N-Back (marimba tone)
+   */
+  public playBrainTone(freq: number, volume = 0.48) {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const hGain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      harmonic.type = 'triangle';
+      harmonic.frequency.setValueAtTime(freq * 2, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(volume * 0.46, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+
+      hGain.gain.setValueAtTime(0.001, now);
+      hGain.gain.linearRampToValueAtTime(volume * 0.12, now + 0.008);
+      hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      osc.connect(gain);
+      harmonic.connect(hGain);
+      gain.connect(ctx.destination);
+      hGain.connect(ctx.destination);
+
+      osc.start(now);
+      harmonic.start(now);
+      osc.stop(now + 0.34);
+      harmonic.stop(now + 0.16);
+    } catch {
+      // Ignore
+    }
+  }
+
+  /**
+   * Brain Gym: Hợp âm thăng cấp / hoàn thành phiên
+   */
+  public playBrainLevelUp(volume = 0.52) {
+    try {
+      const ctx = this.getContext();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+      notes.forEach((f, idx) => {
+        const start = now + idx * 0.075;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(volume * 0.34, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.36);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.38);
+      });
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 export const soundEngine = new ZenSoundEngine();

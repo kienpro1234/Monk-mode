@@ -2,6 +2,7 @@ import { MonkDatabaseSchema, OptimizationNoteEntity } from '../types/models';
 import { getTodayDateStr } from './mountainLaws';
 import { createDefaultToolsHubData } from './currencyEngine';
 import { createDefaultNotesHubData } from './notesEngine';
+import { createDefaultFitnessHubData } from './fitnessEngine';
 
 export { getTodayDateStr };
 
@@ -118,6 +119,7 @@ export function createInitialDatabase(includeDefaultRitualFrames: boolean = true
     },
     toolsHub: createDefaultToolsHubData(),
     notesHub: createDefaultNotesHubData(),
+    fitnessHub: createDefaultFitnessHubData(),
     passwordVault: null,
   };
 }

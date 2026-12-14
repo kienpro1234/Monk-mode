@@ -32,6 +32,7 @@ interface HeatmapDayCell {
   completedTodos: number;
   completedRituals: number;
   scheduledRituals: number;
+  reflectionCount: number;
   violationsCount: number;
   violationSummary: string;
   restReason?: string;
@@ -102,6 +103,13 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
       }
     }
 
+    // Index reflection journals by date so history visually shows whether reflection was written!
+    const reflectionsByDate = new Map<string, number>();
+    for (const j of db.reflectionJournals || []) {
+      if (!j || !j.date) continue;
+      reflectionsByDate.set(j.date, (reflectionsByDate.get(j.date) || 0) + 1);
+    }
+
     // Index rest days (respecting heatmapResetDate / heatmapResetAt)
     const restMap = new Map<string, string>();
     for (const r of db.session.restDays || []) {
@@ -114,11 +122,14 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
     let cleanCount = 0;
     let violatedCount = 0;
     let restCount = 0;
+    let reflectedCount = 0;
 
     for (let offset = rangeDays - 1; offset >= 0; offset--) {
       const date = shiftDateStr(todayStr, -offset);
       const [y, m, d] = date.split('-').map(Number);
       const dayOfWeek = new Date(y, m - 1, d, 12).getDay();
+      const reflectionCount = reflectionsByDate.get(date) || 0;
+      if (reflectionCount > 0) reflectedCount++;
 
       if (heatmapResetDate && date < heatmapResetDate) {
         cells.push({
@@ -128,6 +139,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
           completedTodos: 0,
           completedRituals: 0,
           scheduledRituals: 0,
+          reflectionCount,
           violationsCount: 0,
           violationSummary: '',
         });
@@ -206,6 +218,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
         completedTodos,
         completedRituals,
         scheduledRituals,
+        reflectionCount,
         violationsCount: dayViolations.length,
         violationSummary: dayViolations.join(' • '),
         restReason: isApprovedRest ? restMap.get(date) : undefined,
@@ -236,6 +249,7 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
         cleanCount,
         violatedCount,
         restCount,
+        reflectedCount,
         adherencePct,
       },
     };
@@ -311,6 +325,15 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
             Tỷ lệ giữ giới: <strong>{summary.adherencePct}%</strong>
           </span>
         </div>
+        <div
+          className="heatmap-kpi-item gold"
+          title="Số ngày đã viết Tự Vấn trong giai đoạn này (chấm vàng ở góc ô ngày)"
+        >
+          <span>📝</span>
+          <span>
+            Đã Tự Vấn: <strong style={{ color: '#4dd0e1' }}>{summary.reflectedCount} ngày</strong>
+          </span>
+        </div>
       </div>
 
       {/* Scrollable Matrix */}
@@ -328,8 +351,12 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
                 if (!cell) {
                   return <div key={`empty-${wIdx}-${rIdx}`} className="heatmap-cell spacer" />;
                 }
+                const reflectionSuffix =
+                  cell.reflectionCount > 0
+                    ? ` • 📝 Đã viết Tự Vấn (${cell.reflectionCount} bài)`
+                    : ' • ○ Chưa viết Tự Vấn';
                 const titleText =
-                  cell.status === 'VIOLATED'
+                  (cell.status === 'VIOLATED'
                     ? `${formatViDateShort(cell.date)}: ${cell.violationsCount} vi phạm (${cell.violationSummary})`
                     : cell.status === 'REST_DAY'
                     ? `${formatViDateShort(cell.date)}: Ngày nghỉ có phép — ${cell.restReason}`
@@ -339,14 +366,17 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
                     ? `${formatViDateShort(cell.date)} (Hôm nay): Đang thực hiện (${cell.completedTodos} Todo, ${cell.completedRituals} Nghi thức)`
                     : cell.status === 'INACTIVE'
                     ? `${formatViDateShort(cell.date)}: Chưa có dữ liệu`
-                    : `${formatViDateShort(cell.date)}: Sạch kỷ luật — ${cell.completedTodos} Todo, ${cell.completedRituals} Nghi thức`;
+                    : `${formatViDateShort(cell.date)}: Sạch kỷ luật — ${cell.completedTodos} Todo, ${cell.completedRituals} Nghi thức`) +
+                  reflectionSuffix;
 
                 return (
                   <div
                     key={cell.date}
                     className={`heatmap-cell status-${cell.status.toLowerCase()} ${
                       cell.date === todayStr ? 'is-today' : ''
-                    } ${hoveredCell?.date === cell.date ? 'is-hovered' : ''}`}
+                    } ${cell.reflectionCount > 0 ? 'has-reflection' : ''} ${
+                      hoveredCell?.date === cell.date ? 'is-hovered' : ''
+                    }`}
                     title={titleText}
                     onMouseEnter={() => setHoveredCell(cell)}
                     onMouseLeave={() => setHoveredCell(null)}
@@ -390,6 +420,14 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
                   {activePreview.completedRituals} bước Nghi Thức)
                 </span>
               )}
+              {' • '}
+              {activePreview.reflectionCount > 0 ? (
+                <strong style={{ color: '#4dd0e1' }}>
+                  📝 Đã viết Tự Vấn ({activePreview.reflectionCount} bài)
+                </strong>
+              ) : (
+                <span style={{ color: '#9aa8a1' }}>○ Chưa viết Tự Vấn</span>
+              )}
             </span>
           ) : (
             <span>Di chuột qua từng ô ngày để xem chi tiết kỷ luật</span>
@@ -409,6 +447,8 @@ export const DisciplineHeatmap: React.FC<DisciplineHeatmapProps> = React.memo(({
           <span className="heatmap-cell status-survival_day" />
           <span>Vi phạm</span>
           <span className="heatmap-cell status-violated" />
+          <span>Có Tự Vấn</span>
+          <span className="heatmap-cell status-clean_mid has-reflection" />
         </div>
       </div>
     </div>

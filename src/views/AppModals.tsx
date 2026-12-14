@@ -664,76 +664,88 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(({
               </button>
             </div>
 
-            <div
-              className={
-                db.session.violationCount > 0 ? 'violation-severe-callout' : 'law-clean-callout'
-              }
-            >
-              <p>
-                <strong>⚖️ Cơ chế tính xét 1 ngày = tối đa 1 vi phạm:</strong> Hệ thống tự động
-                kiểm tra cuối mỗi ngày. Trong cùng 1 ngày, dù mắc <strong>1 lỗi hay nhiều lỗi</strong>{' '}
-                (Công Phá, Nghi Thức, Tự Vấn...) hệ thống chỉ gộp tính{' '}
-                <strong>đúng 1 lần vi phạm</strong> cho ngày đó (đưa chuỗi Streak về 0) và lưu đủ
-                nhật ký từng lỗi đã mắc — bấm vào từng ngày vi phạm bên dưới để xem chi tiết log.
-              </p>
-              <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
-                <button type="button" className="zen-btn zen-btn-seal" onClick={onGoToLawsTab}>
-                  <Scale size={15} />
-                  <span>Đọc Chi Tiết Toàn Bộ Luật Núi</span>
-                </button>
-                <button
-                  type="button"
-                  className="zen-btn zen-btn-outline"
-                  onClick={onRunLawEvaluationTodayNow}
-                >
-                  <Gavel size={15} />
-                  <span>Chốt Sổ & Xét Duyệt Hôm Nay Ngay ({todayStr})</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`law-live-audit-box ${
-                todayLawPreview.length > 0 ? 'has-pending' : 'all-clear'
-              }`}
-              style={{ marginBottom: 16 }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14, color: '#F6F4EE' }}>
-                  Trạng thái hôm nay ({todayStr}) — Còn {timeLeftTodayLabel} nữa xét duyệt:
-                </strong>
-                <span
-                  className={`status-pill-tag ${
-                    todayLawPreview.length === 0 ? 'done' : 'pending'
-                  }`}
-                >
-                  {todayLawPreview.length === 0
-                    ? '✓ Đã hoàn thành đủ nghĩa vụ hôm nay'
-                    : `Còn ${todayLawPreview.length} lỗi chờ xử lý (gộp 1 vi phạm nếu để qua giờ chốt)`}
-                </span>
-              </div>
-              {todayLawPreview.length > 0 && (
-                <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {todayLawPreview.map((f, i) => (
-                    <div key={i} className="law-audit-modal-mini-row">
-                      <strong>{VIOLATION_TYPE_LABELS[f.type]}:</strong>{' '}
-                      <span>{f.reason}</span>
-                    </div>
-                  ))}
+            <div className="violation-modal-body">
+              <div
+                className={
+                  db.session.violationCount > 0 ? 'violation-severe-callout' : 'law-clean-callout'
+                }
+              >
+                <p>
+                  <strong>⚖️ Cơ chế tính xét 1 ngày = tối đa 1 vi phạm:</strong> Hệ thống tự động
+                  kiểm tra cuối mỗi ngày. Trong cùng 1 ngày, dù mắc{' '}
+                  <strong>1 lỗi hay nhiều lỗi</strong> (Quỹ ngày, Công Phá, Nghi Thức...) hệ thống
+                  chỉ gộp tính <strong>đúng 1 lần vi phạm</strong> cho ngày đó (đưa chuỗi Streak về
+                  0) và lưu đủ nhật ký từng lỗi đã mắc — bấm vào từng ngày vi phạm bên dưới để xem
+                  chi tiết log.
+                </p>
+                <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button type="button" className="zen-btn zen-btn-seal" onClick={onGoToLawsTab}>
+                    <Scale size={15} />
+                    <span>Đọc Chi Tiết Toàn Bộ Luật Núi</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="zen-btn zen-btn-outline"
+                    onClick={onRunLawEvaluationTodayNow}
+                  >
+                    <Gavel size={15} />
+                    <span>Chốt Sổ &amp; Xét Duyệt Hôm Nay Ngay ({todayStr})</span>
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
 
-            <h4 style={{ marginBottom: 8, color: '#F6F4EE', fontSize: 15 }}>
-              📋 Lịch Sử Vi Phạm Theo Ngày ({db.violations.length} lần vi phạm — bấm để xem log lỗi):
-            </h4>
-            <ViolationLedgerList
-              violations={db.violations}
-              maxHeight={340}
-              defaultExpandFirst={Boolean(lawVerdict && lawVerdict.newViolations.length > 0)}
-              emptyText="✅ Chưa có bất kỳ vi phạm nào. Hãy tiếp tục hoàn thành đủ Todo Công Phá và Nghi Thức mỗi ngày!"
-              onUpdateViolationPostMortem={onUpdateViolationPostMortem}
-            />
+              <div
+                className={`law-live-audit-box ${
+                  todayLawPreview.length > 0 ? 'has-pending' : 'all-clear'
+                }`}
+                style={{ marginBottom: 16 }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <strong style={{ fontSize: 14, color: '#F6F4EE' }}>
+                    Trạng thái hôm nay ({todayStr}) — Còn {timeLeftTodayLabel} nữa xét duyệt:
+                  </strong>
+                  <span
+                    className={`status-pill-tag ${
+                      todayLawPreview.length === 0 ? 'done' : 'pending'
+                    }`}
+                  >
+                    {todayLawPreview.length === 0
+                      ? '✓ Đã hoàn thành đủ nghĩa vụ hôm nay'
+                      : `Còn ${todayLawPreview.length} lỗi chờ xử lý (gộp 1 vi phạm nếu để qua giờ chốt)`}
+                  </span>
+                </div>
+                {todayLawPreview.length > 0 && (
+                  <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {todayLawPreview.map((f, i) => (
+                      <div key={i} className="law-audit-modal-mini-row">
+                        <strong>{VIOLATION_TYPE_LABELS[f.type]}:</strong>{' '}
+                        <span>{f.reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <h4 style={{ marginBottom: 8, color: '#F6F4EE', fontSize: 15 }}>
+                📋 Lịch Sử Vi Phạm Theo Ngày ({db.violations.length} lần vi phạm — bấm để xem log
+                lỗi):
+              </h4>
+              <ViolationLedgerList
+                violations={db.violations}
+                maxHeight={null}
+                defaultExpandFirst={Boolean(lawVerdict && lawVerdict.newViolations.length > 0)}
+                emptyText="✅ Chưa có bất kỳ vi phạm nào. Hãy tiếp tục hoàn thành đủ Quỹ ngày, Todo Công Phá và Nghi Thức mỗi ngày!"
+                onUpdateViolationPostMortem={onUpdateViolationPostMortem}
+              />
+            </div>
           </div>
         </div>
       )}

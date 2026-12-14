@@ -171,8 +171,13 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
   }, [restDaysList, targetMonthPrefix]);
 
   const enabledLawsCount = useMemo(() => {
-    return MOUNTAIN_LAWS.filter((l) => Boolean(lawConfig[l.configKey])).length;
+    return MOUNTAIN_LAWS.filter((l) => l.isCore && Boolean(lawConfig[l.configKey])).length;
   }, [lawConfig]);
+
+  const todayReflectionCount = useMemo(
+    () => (db.reflectionJournals || []).filter((j) => j.date === todayStr).length,
+    [db.reflectionJournals, todayStr]
+  );
 
   const isTodayRestRegistered = isRestDay(db, todayStr, lawConfig);
   const isTodaySurvivalRegistered = isSurvivalDay(db, todayStr, lawConfig);
@@ -291,7 +296,7 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
               {isTodayRestRegistered
                 ? '🎋 Nghỉ có phép'
                 : todayLawPreview.length === 0
-                ? `✓ Đạt chuẩn • ${enabledLawsCount}/4 luật`
+                ? `✓ Đạt chuẩn • ${enabledLawsCount}/3 luật`
                 : `⏳ Còn ${todayLawPreview.length} mục`}
             </span>
           </button>
@@ -618,6 +623,39 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
                         );
                       }
 
+                      if (item.type === 'UNFINISHED_BUDGET' && item.budgetViolations) {
+                        return (
+                          <div key={cardKey} className="law-audit-card is-strike">
+                            <div className="law-audit-card-top">
+                              <div className="law-audit-card-title-row">
+                                <span className="zen-tag-red">LUẬT 1 • NHIỆM VỤ QUỸ NGÀY CHƯA ĐẠT ≥50%</span>
+                                <strong style={{ color: '#F6F4EE', fontSize: 14.5 }}>
+                                  {item.reason}
+                                </strong>
+                              </div>
+                            </div>
+
+                            <div className="audit-strikes-grid">
+                              {item.budgetViolations.map((bv) => (
+                                <div
+                                  key={bv.allocationId}
+                                  className="audit-strike-chip"
+                                  style={{ cursor: 'default', justifyContent: 'space-between', gap: 10 }}
+                                >
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                    <span>{bv.icon}</span>
+                                    <span className="audit-strike-name">{bv.title}</span>
+                                  </span>
+                                  <span className="pomo-pill" style={{ background: 'rgba(255,138,128,0.16)', color: '#ffab91' }}>
+                                    {bv.doneMins}/{bv.targetMins}p ({bv.pct}% • thiếu {bv.deficitTo50Mins}p để qua 50%)
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      }
+
                       if (item.lawId === 'LAW_STRIKE' && item.unfinishedStrikes) {
                         return (
                           <div key={cardKey} className="law-audit-card is-strike">
@@ -737,6 +775,37 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
                 )}
               </div>
 
+              {/* FRIENDLY REFLECTION REMINDER CARD (NO VIOLATION PENALTY) */}
+              <div className={`law-reflection-reminder-banner ${todayReflectionCount > 0 ? 'is-done' : 'is-pending'}`}>
+                <div className="law-reflection-reminder-left">
+                  <span className="law-reflection-icon">
+                    {todayReflectionCount > 0 ? '✅' : '📝'}
+                  </span>
+                  <div>
+                    <strong>
+                      {todayReflectionCount > 0
+                        ? `Hôm nay bạn đã viết Tự Vấn (${todayReflectionCount} bài) — Xuất sắc!`
+                        : 'Nhắc nhở: Hôm nay bạn chưa viết Tự Vấn'}
+                    </strong>
+                    <p>
+                      {todayReflectionCount > 0
+                        ? 'Đã lưu dấu Đã Tự Vấn vào Bản Đồ Nhiệt & Lịch Sử Quỹ Thời Gian hôm nay.'
+                        : 'Không viết Tự Vấn không còn bị tính vi phạm hay mất Streak, nhưng viết 2 phút cuối ngày giúp nhìn rõ bài học & giữ kỷ luật vững hơn.'}
+                    </p>
+                  </div>
+                </div>
+                {onOpenReflectionJournal && (
+                  <button
+                    type="button"
+                    className={todayReflectionCount > 0 ? 'zen-btn zen-btn-outline' : 'zen-btn zen-btn-seal'}
+                    style={{ fontSize: 12.5, padding: '6px 12px', whiteSpace: 'nowrap' }}
+                    onClick={() => onOpenReflectionJournal()}
+                  >
+                    ✍️ {todayReflectionCount > 0 ? 'Xem / Viết thêm Tự Vấn' : 'Vào viết Tự Vấn ngay'} <ArrowRight size={13} />
+                  </button>
+                )}
+              </div>
+
               {/* 4 MOUNTAIN LAWS CARDS */}
               <div className="mountain-laws-grid">
                 {MOUNTAIN_LAWS.map((law) => {
@@ -749,9 +818,13 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
                       <div className="law-card-top">
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="zen-tag-red">ĐIỀU LUẬT #{law.number}</span>
+                            <span className="zen-tag-red">
+                              {law.id === 'LAW_JOURNAL' ? 'NHẮC NHỞ #4' : `ĐIỀU LUẬT #${law.number}`}
+                            </span>
                             <span className="time-window-pill">
-                              {law.isCore ? 'Luật Cốt Lõi' : 'Luật Bổ Trợ (Tùy chọn)'}
+                              {law.isCore
+                                ? 'Luật Cốt Lõi'
+                                : 'Chỉ Nhắc Nhở • Không Phạt Vi Phạm'}
                             </span>
                           </div>
                           <h3 style={{ fontSize: 18, marginTop: 8, color: '#F6F4EE' }}>
@@ -785,8 +858,17 @@ export const LawsView: React.FC<LawsViewProps> = React.memo(({
                           <span>{law.rule}</span>
                         </div>
                         <div style={{ marginTop: 6 }}>
-                          <strong style={{ color: '#ff8a80' }}>Chế tài tự động: </strong>
-                          <span>{law.penalty} (Đưa chuỗi Streak kỷ luật về 0).</span>
+                          {law.id === 'LAW_JOURNAL' ? (
+                            <>
+                              <strong style={{ color: '#f0c878' }}>Cơ chế áp dụng: </strong>
+                              <span>{law.penalty}</span>
+                            </>
+                          ) : (
+                            <>
+                              <strong style={{ color: '#ff8a80' }}>Chế tài tự động: </strong>
+                              <span>{law.penalty} (Đưa chuỗi Streak kỷ luật về 0).</span>
+                            </>
+                          )}
                         </div>
 
                         {law.id === 'LAW_RITUAL' && (

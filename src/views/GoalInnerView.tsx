@@ -30,6 +30,7 @@ import {
   ZoomedPhotoPayload,
 } from '../types/models';
 import { resolveProofImageUrl } from '../services/desktopBridge';
+import { shiftDateStr } from '../services/mountainLaws';
 import { analyzeReflectionText } from '../utils/proofOfWork';
 import { RitualsView } from './RitualsView';
 import { AutoGrowTextarea } from '../components/AutoGrowTextarea';
@@ -37,6 +38,13 @@ import { MultiImageAttachBar } from '../components/MultiImageAttachBar';
 import { SafeNumberInput } from '../components/SafeNumberInput';
 import { StrikeProofStrip } from '../components/StrikeProofStrip';
 import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import {
+  HistoryFilterBar,
+  HistoryLoadMoreBar,
+  HistoryRangeState,
+  createDefaultHistoryRange,
+  filterItemsByHistoryRange,
+} from '../components/HistoryFilterBar';
 import {
   ACTIVITY_TYPE_META,
   ALL_ACTIVITY_TYPES,
@@ -130,6 +138,22 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
   const [strikeFilterMode, setStrikeFilterMode] = useState<'TODAY_AND_PENDING' | 'ALL_HISTORY'>(
     'TODAY_AND_PENDING'
   );
+  const [strikeHistoryRange, setStrikeHistoryRange] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, '7D')
+  );
+  const [strikeHistoryLimit, setStrikeHistoryLimit] = useState<number>(20);
+  const [journalHistoryRange, setJournalHistoryRange] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, '30D')
+  );
+  const [journalHistoryLimit, setJournalHistoryLimit] = useState<number>(15);
+  const [photoHistoryRange, setPhotoHistoryRange] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, '30D')
+  );
+  const [photoHistoryLimit, setPhotoHistoryLimit] = useState<number>(12);
+  const [logHistoryRange, setLogHistoryRange] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, '7D')
+  );
+  const [logHistoryLimit, setLogHistoryLimit] = useState<number>(20);
 
   const [journalDraft, setJournalDraft] = useState('');
   const [repentanceDraft, setRepentanceDraft] = useState('');
@@ -467,17 +491,52 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
               </span>
             </div>
 
+            {/* Smart Date Filter when viewing All History of Strikes */}
+            {strikeFilterMode === 'ALL_HISTORY' && (
+              <HistoryFilterBar
+                todayStr={todayStr}
+                state={strikeHistoryRange}
+                onChange={(next) => {
+                  setStrikeHistoryRange(next);
+                  setStrikeHistoryLimit(20);
+                }}
+                totalCount={db.dailyStrikes.filter((s) => s.goalId === selectedGoal.id).length}
+                filteredCount={
+                  filterItemsByHistoryRange(
+                    db.dailyStrikes.filter((s) => s.goalId === selectedGoal.id),
+                    todayStr,
+                    strikeHistoryRange,
+                    (s) => s.date,
+                    (s) => `${s.title} ${s.notes || ''}`
+                  ).length
+                }
+                searchPlaceholder="Tìm Công Phá trong lịch sử..."
+                compact
+              />
+            )}
+
             {/* List of Strikes */}
+            {(() => {
+              const goalAllStrikes = db.dailyStrikes.filter((s) => s.goalId === selectedGoal.id);
+              const filteredStrikes =
+                strikeFilterMode === 'TODAY_AND_PENDING'
+                  ? goalAllStrikes.filter((s) => s.date === todayStr || s.status !== 'COMPLETED')
+                  : filterItemsByHistoryRange(
+                      goalAllStrikes,
+                      todayStr,
+                      strikeHistoryRange,
+                      (s) => s.date,
+                      (s) => `${s.title} ${s.notes || ''}`
+                    );
+              const shownStrikes =
+                strikeFilterMode === 'ALL_HISTORY'
+                  ? filteredStrikes.slice(0, strikeHistoryLimit)
+                  : filteredStrikes;
+
+              return (
+                <>
             <div className="rituals-list">
-              {db.dailyStrikes
-                .filter((s) => {
-                  if (s.goalId !== selectedGoal.id) return false;
-                  if (strikeFilterMode === 'TODAY_AND_PENDING') {
-                    return s.date === todayStr || s.status !== 'COMPLETED';
-                  }
-                  return true;
-                })
-                .map((strike) => {
+              {shownStrikes.map((strike) => {
                   const isDone = strike.status === 'COMPLETED';
                   const photoCount =
                     strike.proofPhotosList && strike.proofPhotosList.length > 0
@@ -681,6 +740,18 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
                   );
                 })}
             </div>
+            {strikeFilterMode === 'ALL_HISTORY' && (
+              <HistoryLoadMoreBar
+                shownCount={shownStrikes.length}
+                totalCount={filteredStrikes.length}
+                step={20}
+                onLoadMore={() => setStrikeHistoryLimit((n) => n + 20)}
+                onShowAll={() => setStrikeHistoryLimit(filteredStrikes.length)}
+              />
+            )}
+                </>
+              );
+            })()}
           </div>
         </section>
       )}
@@ -822,19 +893,94 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
             </div>
 
             <div className="zen-card reflection-history-card">
-              <h3>
-                Nhật Trình Tự Vấn Của Đỉnh Núi Này (
-                {
-                  db.reflectionJournals.filter(
-                    (j) => !j.goalId || j.goalId === selectedGoal.id
-                  ).length
-                }{' '}
-                bài)
-              </h3>
-              <div className="journal-history-list">
-                {db.reflectionJournals
-                  .filter((j) => !j.goalId || j.goalId === selectedGoal.id)
-                  .map((j) => (
+              {(() => {
+                const allJournalsByDate = new Map<string, number>();
+                for (const j of db.reflectionJournals || []) {
+                  if (j?.date) {
+                    allJournalsByDate.set(j.date, (allJournalsByDate.get(j.date) || 0) + 1);
+                  }
+                }
+                const last14 = Array.from({ length: 14 }, (_, i) => {
+                  const date = shiftDateStr(todayStr, -(13 - i));
+                  const [, mo, da] = date.split('-');
+                  const count = allJournalsByDate.get(date) || 0;
+                  return {
+                    date,
+                    label: date === todayStr ? 'Hôm nay' : `${da}/${mo}`,
+                    count,
+                    isToday: date === todayStr,
+                  };
+                });
+                const writtenDays = last14.filter((x) => x.count > 0).length;
+                return (
+                  <div className="mts-reflection-strip-box" style={{ marginBottom: 16 }}>
+                    <div className="mts-reflection-strip-head">
+                      <span>
+                        <strong>🗓️ Lịch Sử Tự Vấn 14 Ngày Gần Nhất:</strong>{' '}
+                        <span style={{ color: '#4dd0e1' }}>
+                          {writtenDays}/14 ngày đã viết Tự Vấn
+                        </span>{' '}
+                        <span style={{ color: '#8fa49a', fontSize: 11.5 }}>
+                          (Không viết không bị vi phạm — chỉ ghi nhận trực quan vào lịch sử)
+                        </span>
+                      </span>
+                    </div>
+                    <div className="mts-reflection-tiles">
+                      {last14.map((d) => (
+                        <div
+                          key={d.date}
+                          className={`mts-refl-tile ${d.count > 0 ? 'is-written' : 'is-missing'} ${
+                            d.isToday ? 'is-today' : ''
+                          }`}
+                          title={`${d.date}: ${
+                            d.count > 0 ? `Đã viết ${d.count} bài Tự Vấn` : 'Chưa viết Tự Vấn'
+                          }`}
+                        >
+                          <span className="mts-refl-tile-date">{d.label}</span>
+                          <strong className="mts-refl-tile-mark">
+                            {d.count > 0 ? `✓ ${d.count}` : '○'}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const allGoalJournals = db.reflectionJournals.filter(
+                  (j) => !j.goalId || j.goalId === selectedGoal.id
+                );
+                const filteredJournals = filterItemsByHistoryRange(
+                  allGoalJournals,
+                  todayStr,
+                  journalHistoryRange,
+                  (j) => j.date,
+                  (j) => `${j.content} ${j.repentanceNote || ''}`
+                );
+                const shownJournals = filteredJournals.slice(0, journalHistoryLimit);
+                return (
+                  <>
+                    <h3>
+                      Nhật Trình Tự Vấn Của Đỉnh Núi Này ({allGoalJournals.length} bài)
+                    </h3>
+                    {allGoalJournals.length > 3 && (
+                      <HistoryFilterBar
+                        todayStr={todayStr}
+                        state={journalHistoryRange}
+                        onChange={(next) => {
+                          setJournalHistoryRange(next);
+                          setJournalHistoryLimit(15);
+                        }}
+                        totalCount={allGoalJournals.length}
+                        filteredCount={filteredJournals.length}
+                        presets={['7D', '30D', '90D', 'ALL', 'CUSTOM']}
+                        searchPlaceholder="Tìm nội dung bài Tự Vấn..."
+                        compact
+                      />
+                    )}
+                    <div className="journal-history-list">
+                      {shownJournals.map((j) => (
                     <div key={j.id} className="journal-history-item">
                       <div className="journal-item-header">
                         <strong>Ngày {j.date}</strong>
@@ -882,7 +1028,17 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
                       </div>
                     </div>
                   ))}
-              </div>
+                    </div>
+                    <HistoryLoadMoreBar
+                      shownCount={shownJournals.length}
+                      totalCount={filteredJournals.length}
+                      step={15}
+                      onLoadMore={() => setJournalHistoryLimit((n) => n + 15)}
+                      onShowAll={() => setJournalHistoryLimit(filteredJournals.length)}
+                    />
+                  </>
+                );
+              })()}
             </div>
           </div>
         </section>
@@ -1011,7 +1167,15 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
                   );
                 }
 
-                const timelineGalleryItems: ZoomedPhotoItem[] = photos.map((item) => ({
+                const filteredPhotos = filterItemsByHistoryRange(
+                  photos,
+                  todayStr,
+                  photoHistoryRange,
+                  (p) => p.date,
+                  (p) => `${p.taskTitle} ${p.caption}`
+                );
+                const shownPhotos = filteredPhotos.slice(0, photoHistoryLimit);
+                const timelineGalleryItems: ZoomedPhotoItem[] = filteredPhotos.map((item) => ({
                   id: item.id,
                   uri: item.uri,
                   title: item.taskTitle,
@@ -1021,94 +1185,150 @@ export const GoalInnerView: React.FC<GoalInnerViewProps> = React.memo(({
                 }));
 
                 return (
-                  <div className="photo-timeline-grid">
-                    {photos.map((p, idx) => (
-                      <div
-                        key={p.id}
-                        className="photo-timeline-card"
-                        onClick={() =>
-                          onZoomPhoto({
-                            uri: p.uri,
-                            title: p.taskTitle,
-                            caption: p.caption,
-                            dateStr: new Date(p.timestamp).toLocaleString('vi-VN'),
-                            strikeId: p.strikeId,
-                            photoId: p.id,
-                            items: timelineGalleryItems,
-                            activeIndex: idx,
-                          })
-                        }
-                      >
-                        <div className="pt-card-img-wrap">
-                          <img src={p.uri} alt={p.taskTitle} />
-                          <span className="pt-step-badge">
-                            Mốc #{photos.length - idx} &bull; {p.date}
-                          </span>
-                        </div>
-                        <div className="pt-card-body">
-                          <div className="pt-time-str">
-                            <Clock size={12} /> {new Date(p.timestamp).toLocaleString('vi-VN')}{' '}
-                            &bull; <strong>{p.pomoMins}p Pomodoro</strong>
+                  <>
+                    {photos.length > 4 && (
+                      <HistoryFilterBar
+                        todayStr={todayStr}
+                        state={photoHistoryRange}
+                        onChange={(next) => {
+                          setPhotoHistoryRange(next);
+                          setPhotoHistoryLimit(12);
+                        }}
+                        totalCount={photos.length}
+                        filteredCount={filteredPhotos.length}
+                        presets={['7D', '30D', '90D', 'ALL', 'CUSTOM']}
+                        searchPlaceholder="Tìm ảnh theo tên nhiệm vụ, chú thích..."
+                        compact
+                      />
+                    )}
+                    <div className="photo-timeline-grid">
+                      {shownPhotos.map((p, idx) => (
+                        <div
+                          key={p.id}
+                          className="photo-timeline-card"
+                          onClick={() =>
+                            onZoomPhoto({
+                              uri: p.uri,
+                              title: p.taskTitle,
+                              caption: p.caption,
+                              dateStr: new Date(p.timestamp).toLocaleString('vi-VN'),
+                              strikeId: p.strikeId,
+                              photoId: p.id,
+                              items: timelineGalleryItems,
+                              activeIndex: idx,
+                            })
+                          }
+                        >
+                          <div className="pt-card-img-wrap">
+                            <img src={p.uri} alt={p.taskTitle} />
+                            <span className="pt-step-badge">
+                              Mốc #{filteredPhotos.length - idx} &bull; {p.date}
+                            </span>
                           </div>
-                          <strong className="pt-task-title">{p.taskTitle}</strong>
-                          <p className="pt-caption">“{p.caption}”</p>
+                          <div className="pt-card-body">
+                            <div className="pt-time-str">
+                              <Clock size={12} /> {new Date(p.timestamp).toLocaleString('vi-VN')}{' '}
+                              &bull; <strong>{p.pomoMins}p Pomodoro</strong>
+                            </div>
+                            <strong className="pt-task-title">{p.taskTitle}</strong>
+                            <p className="pt-caption">“{p.caption}”</p>
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                    <HistoryLoadMoreBar
+                      shownCount={shownPhotos.length}
+                      totalCount={filteredPhotos.length}
+                      step={12}
+                      onLoadMore={() => setPhotoHistoryLimit((n) => n + 12)}
+                      onShowAll={() => setPhotoHistoryLimit(filteredPhotos.length)}
+                    />
+                  </>
                 );
               })()}
             </div>
 
             <div className="history-sub-block" style={{ marginTop: 24 }}>
               <h3 style={{ color: '#A8D8C6', marginBottom: 10 }}>
-                3. Sổ Ghi Chép Toàn Bộ Nhiệm Vụ Công Phá Đã Lưu Của Ngọn Núi
+                3. Sổ Ghi Chép Nhiệm Vụ Công Phá Đã Lưu Của Ngọn Núi
               </h3>
-              <div className="rituals-list">
-                {db.dailyStrikes
-                  .filter((s) => s.goalId === selectedGoal.id)
-                  .map((s, idx, arr) => (
-                    <div
-                      key={s.id}
-                      className={`task-interactive-row ${
-                        s.status === 'COMPLETED' ? 'row-completed' : ''
-                      }`}
-                    >
-                      <div className="task-body-col">
-                        <div className="ritual-meta-tags">
-                          <span className="zen-tag-red">#{arr.length - idx}</span>
-                          <span className="time-window-pill">Ngày: {s.date}</span>
-                          <span className="pomo-pill">
-                            Thực tế: {s.completedPomodoroMins || 0} phút (Mục tiêu {s.requiredPomodoroMins}p)
-                          </span>
-                          <span
-                            className="time-window-pill"
-                            style={{ color: s.status === 'COMPLETED' ? '#81c784' : '#ffd54f' }}
+              {(() => {
+                const allLogs = db.dailyStrikes.filter((s) => s.goalId === selectedGoal.id);
+                const filteredLogs = filterItemsByHistoryRange(
+                  allLogs,
+                  todayStr,
+                  logHistoryRange,
+                  (s) => s.date,
+                  (s) => `${s.title} ${s.notes || ''}`
+                );
+                const shownLogs = filteredLogs.slice(0, logHistoryLimit);
+                return (
+                  <>
+                    <HistoryFilterBar
+                      todayStr={todayStr}
+                      state={logHistoryRange}
+                      onChange={(next) => {
+                        setLogHistoryRange(next);
+                        setLogHistoryLimit(20);
+                      }}
+                      totalCount={allLogs.length}
+                      filteredCount={filteredLogs.length}
+                      searchPlaceholder="Tìm nhiệm vụ Công Phá theo tên, ghi chú..."
+                      compact
+                    />
+                    <div className="rituals-list">
+                      {shownLogs.map((s, idx) => (
+                        <div
+                          key={s.id}
+                          className={`task-interactive-row ${
+                            s.status === 'COMPLETED' ? 'row-completed' : ''
+                          }`}
+                        >
+                          <div className="task-body-col">
+                            <div className="ritual-meta-tags">
+                              <span className="zen-tag-red">#{filteredLogs.length - idx}</span>
+                              <span className="time-window-pill">Ngày: {s.date}</span>
+                              <span className="pomo-pill">
+                                Thực tế: {s.completedPomodoroMins || 0} phút (Mục tiêu {s.requiredPomodoroMins}p)
+                              </span>
+                              <span
+                                className="time-window-pill"
+                                style={{ color: s.status === 'COMPLETED' ? '#81c784' : '#ffd54f' }}
+                              >
+                                {s.status === 'COMPLETED' ? '✓ ĐÃ HOÀN THÀNH' : 'ĐANG THỰC HIỆN'}
+                              </span>
+                            </div>
+                            <div className="task-row-title">{s.title}</div>
+                            {s.notes && (
+                              <p style={{ fontSize: 12.5, color: '#B8B4A9', marginTop: 4 }}>
+                                Ghi chú: {s.notes}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="zen-btn zen-btn-outline"
+                            style={{ fontSize: 12 }}
+                            onClick={() => {
+                              onChangeInnerTab('DAILY_STRIKES');
+                              onEnterFocusStrike(s);
+                            }}
                           >
-                            {s.status === 'COMPLETED' ? '✓ ĐÃ HOÀN THÀNH' : 'ĐANG THỰC HIỆN'}
-                          </span>
+                            <Eye size={14} /> Chi tiết
+                          </button>
                         </div>
-                        <div className="task-row-title">{s.title}</div>
-                        {s.notes && (
-                          <p style={{ fontSize: 12.5, color: '#B8B4A9', marginTop: 4 }}>
-                            Ghi chú: {s.notes}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="zen-btn zen-btn-outline"
-                        style={{ fontSize: 12 }}
-                        onClick={() => {
-                          onChangeInnerTab('DAILY_STRIKES');
-                          onEnterFocusStrike(s);
-                        }}
-                      >
-                        <Eye size={14} /> Chi tiết
-                      </button>
+                      ))}
                     </div>
-                  ))}
-              </div>
+                    <HistoryLoadMoreBar
+                      shownCount={shownLogs.length}
+                      totalCount={filteredLogs.length}
+                      step={20}
+                      onLoadMore={() => setLogHistoryLimit((n) => n + 20)}
+                      onShowAll={() => setLogHistoryLimit(filteredLogs.length)}
+                    />
+                  </>
+                );
+              })()}
             </div>
           </div>
         </section>

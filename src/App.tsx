@@ -6,11 +6,13 @@ import {
   BellRing,
   BookOpen,
   Bot,
+  Brain,
   Calendar,
   Camera,
   ChevronDown,
   ChevronUp,
   Cpu,
+  Dumbbell,
   Edit3,
   FileText,
   Flame,
@@ -40,16 +42,24 @@ import {
   BookHighlightNote,
   BookReadingSessionLog,
   BookStatus,
+  BrainDrillId,
+  BrainHubData,
+  BrainSubTab,
   ConfirmDeleteTarget,
   DailyBriefingRecord,
+  DailyBudgetSubTask,
+  DailyMountainBudgetAllocation,
+  DailyMountainBudgetPlan,
   DailyStrikeTodoEntity,
   DailyWorkShiftRecord,
   EncryptedPasswordVaultEnvelope,
+  FitnessHubData,
   FocusSessionLogEntity,
   HuayuHubData,
   HuayuResourceItem,
   MonkDatabaseSchema,
   MountainMilestoneItem,
+  MuscleGroupId,
   OptimizationCategory,
   OptimizationNoteEntity,
   PeakGoalEntity,
@@ -123,7 +133,12 @@ import {
   getTimeAuditConfig,
   inferTodoActivityType,
 } from './services/timeAuditEngine';
-import { computeUnifiedTasksSummary } from './services/unifiedTasksEngine';
+import { computeFreeWindowMins } from './services/mountainBudgetEngine';
+import {
+  computeUnifiedTasksSummary,
+  isStrikeBonusOffWindowTitle,
+  isStrikeSideQuest,
+} from './services/unifiedTasksEngine';
 import {
   autoTickReadingRitualsForDate,
   computeReadingLibraryStats,
@@ -147,6 +162,17 @@ import { HuayuHubView } from './views/HuayuHubView';
 import { ToolsAppView } from './views/ToolsAppView';
 import { NotesAppView, NotesSubTab } from './views/NotesAppView';
 import { PasswordVaultView } from './views/PasswordVaultView';
+import { FitnessHubView, FitnessSubTab } from './views/FitnessHubView';
+import { BrainGymView } from './views/BrainGymView';
+import {
+  computeBrainProfileStats,
+  normalizeBrainHubData,
+} from './services/brainGymEngine';
+import {
+  computeMusclePeriodStats,
+  normalizeFitnessHubData,
+} from './services/fitnessEngine';
+import { MUSCLE_GROUPS_11 } from './data/fitnessData';
 import {
   formatCompactUsdVndPill,
   normalizeToolsHubData,
@@ -228,7 +254,7 @@ class ViewErrorBoundary extends React.Component<
 }
 
 export const App: React.FC = () => {
-  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, TOOLS = Tiện Ích, NOTES = MindVault, VAULT = Két Mật Khẩu)
+  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, TOOLS = Tiện Ích, NOTES = MindVault, VAULT = Két Mật Khẩu, FITNESS = Body Forge 11 Nhóm Cơ, BRAIN = Luyện Não MindSharp)
   const [activeSuperApp, setActiveSuperApp] = useState<SuperAppId>(() => {
     try {
       const saved = localStorage.getItem('LEN_NUI_ACTIVE_SUPER_APP_V1');
@@ -238,7 +264,9 @@ export const App: React.FC = () => {
         saved === 'CHINESE' ||
         saved === 'TOOLS' ||
         saved === 'NOTES' ||
-        saved === 'VAULT'
+        saved === 'VAULT' ||
+        saved === 'FITNESS' ||
+        saved === 'BRAIN'
       ) {
         return saved;
       }
@@ -248,6 +276,14 @@ export const App: React.FC = () => {
     return 'MONK';
   });
   const [notesInitialSubTab, setNotesInitialSubTab] = useState<NotesSubTab>('OVERVIEW');
+  const [fitnessInitialSubTab, setFitnessInitialSubTab] = useState<FitnessSubTab>('ANATOMY');
+  const [fitnessInitialMuscleId, setFitnessInitialMuscleId] = useState<MuscleGroupId | null>(null);
+  const [brainInitialSubTab, setBrainInitialSubTab] = useState<BrainSubTab>('ARENA');
+  const [brainLaunchRequest, setBrainLaunchRequest] = useState<{
+    mode: 'SINGLE' | 'DAILY_CIRCUIT';
+    drillId: BrainDrillId;
+    nonce: number;
+  } | null>(null);
 
   // Navigation & Clock State
   const [outerTab, setOuterTab] = useState<OuterNavTab>('GOALS_LIST');
@@ -541,10 +577,21 @@ export const App: React.FC = () => {
   }, []);
   const selectGoalMinimizeFocusCb = useCallback((goalId: string) => {
     soundEngine.playWoodenFish(0.6);
+    if (focusedStrikeIdRef.current) setIsFocusMinimized(true);
+    if (goalId === SIDE_QUEST_GOAL_ID) {
+      setSelectedGoalId(null);
+      setOuterTab('SIDE_QUESTS');
+      return;
+    }
+    const exists = dbRef.current.peakGoals.some((g) => g.id === goalId);
+    if (!exists) {
+      setSelectedGoalId(null);
+      setOuterTab('UNIFIED_TASKS');
+      return;
+    }
     setSelectedGoalId(goalId);
     setInnerTab('DAILY_STRIKES');
-    if (focusedStrikeIdRef.current) setIsFocusMinimized(true);
-  }, []);
+  }, [dbRef]);
   const navigateToSideQuestsCb = useCallback(() => {
     soundEngine.playWoodenFish(0.6);
     if (focusedStrikeIdRef.current) setIsFocusMinimized(true);
@@ -613,10 +660,14 @@ export const App: React.FC = () => {
   const isFocusFullScreen = Boolean(focusedStrike && !isFocusMinimized);
 
   const openFocusStrike = useCallback(
-    (strike: DailyStrikeTodoEntity, autoStart: boolean = false) => {
+    (
+      strike: DailyStrikeTodoEntity,
+      autoStart: boolean = false,
+      overrideDurationMins?: number
+    ) => {
       setPomoReminderModalOpen(false);
       setIsFocusMinimized(false);
-      enterFocusModeForStrike(strike, autoStart);
+      enterFocusModeForStrike(strike, autoStart, overrideDurationMins);
     },
     [enterFocusModeForStrike]
   );
@@ -650,7 +701,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tiện Ích), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu)
+  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tiện Ích), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu), Alt+6 (Thể Hình 11 Nhóm Cơ), Alt+7 (Luyện Não MindSharp)
   useEffect(() => {
     const onAltSwitch = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || isFocusFullScreen) return;
@@ -669,6 +720,12 @@ export const App: React.FC = () => {
       } else if (e.key === '5') {
         e.preventDefault();
         handleSwitchSuperApp('VAULT');
+      } else if (e.key === '6') {
+        e.preventDefault();
+        handleSwitchSuperApp('FITNESS');
+      } else if (e.key === '7') {
+        e.preventDefault();
+        handleSwitchSuperApp('BRAIN');
       }
     };
     window.addEventListener('keydown', onAltSwitch);
@@ -843,6 +900,225 @@ export const App: React.FC = () => {
     [toolsHubData.currency.cachedRatesUsd]
   );
 
+  const fitnessHubData = useMemo<FitnessHubData>(
+    () => normalizeFitnessHubData(db.fitnessHub),
+    [db.fitnessHub]
+  );
+
+  const fitnessTabPill = useMemo(() => {
+    if (fitnessHubData.activeWorkout) return '🔥 Đang tập';
+    const stats = computeMusclePeriodStats(fitnessHubData, todayStr, 7);
+    const covered = MUSCLE_GROUPS_11.filter((m) => stats[m.id].effectiveSets > 0).length;
+    return `💪 ${covered}/11`;
+  }, [fitnessHubData, todayStr]);
+
+  const handleUpdateFitnessHub = useCallback(
+    (updater: (prev: FitnessHubData) => FitnessHubData) => {
+      persistDb((prev) => {
+        const current = normalizeFitnessHubData(prev.fitnessHub);
+        return {
+          ...prev,
+          fitnessHub: updater(current),
+        };
+      });
+    },
+    [persistDb]
+  );
+
+  const handleStartFitnessPomodoro = useCallback(
+    (title: string, mins: number, notes: string) => {
+      const cleanTitle = title.trim() || '💪 Tập Thể Hình 11 Nhóm Cơ';
+      const existing = dbRef.current.dailyStrikes.find(
+        (s) => s.date === todayStr && s.title === cleanTitle && s.status !== 'COMPLETED'
+      );
+      if (existing) {
+        soundEngine.playTempleBell(0.8);
+        enterFocusModeForStrike(existing, true);
+        setIsFocusMinimized(true);
+        showSternMessage(
+          '⏱️ ĐÃ BẬT POMODORO TẬP THỂ HÌNH!',
+          `Đồng hồ đang chạy ở góc cho "${cleanTitle}" và tự đồng bộ vào Quỹ Thời Gian Lên Núi.`,
+          'seal'
+        );
+        return;
+      }
+
+      const healthGoal = dbRef.current.peakGoals.find(
+        (g) =>
+          !g.isCompleted &&
+          /thể chất|thể hình|gym|tập|sức khỏe|body|workout|fitness|chạy/i.test(
+            `${g.title} ${g.category || ''}`
+          )
+      );
+      const now = Date.now();
+      const created: DailyStrikeTodoEntity = {
+        id: `fit-strike-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        goalId: healthGoal ? healthGoal.id : SIDE_QUEST_GOAL_ID,
+        date: todayStr,
+        title: cleanTitle,
+        notes: notes || 'Khởi tạo từ Body Forge — Thể Hình 11 Nhóm Cơ',
+        activityType: 'HEALTH_REST',
+        status: 'IN_PROGRESS',
+        requiredPomodoroMins: Math.max(10, Math.min(120, Math.round(mins || 40))),
+        completedPomodoroMins: 0,
+        pomodoroSessionsCount: 0,
+        requiresPhoto: false,
+        proofPhotoUri: null,
+        proofPhotosList: [],
+        proofAnalysis: null,
+        createdAt: now,
+      };
+      soundEngine.playTempleBell(0.85);
+      persistDb((prev) => ({
+        ...prev,
+        dailyStrikes: [created, ...prev.dailyStrikes],
+      }));
+      enterFocusModeForStrike(created, true);
+      setIsFocusMinimized(true);
+      showSternMessage(
+        '⏱️ ĐÃ BẬT POMODORO TẬP THỂ HÌNH!',
+        `Đồng hồ ${created.requiredPomodoroMins}p đang chạy cho "${cleanTitle}"${
+          healthGoal ? ` (gắn vào núi "${healthGoal.title}")` : ''
+        } — tự cộng vào Quỹ Thời Gian!`,
+        'seal'
+      );
+    },
+    [dbRef, todayStr, enterFocusModeForStrike, persistDb, showSternMessage]
+  );
+
+  const handleLogFitnessWorkoutToMonkAudit = useCallback(
+    (title: string, startedAt: number, finishedAt: number, durationMins: number) => {
+      const healthGoal = dbRef.current.peakGoals.find(
+        (g) =>
+          !g.isCompleted &&
+          /thể chất|thể hình|gym|tập|sức khỏe|body|workout|fitness/i.test(
+            `${g.title} ${g.category || ''}`
+          )
+      );
+      const logItem: FocusSessionLogEntity = {
+        id: `fit-audit-${finishedAt}-${Math.random().toString(36).slice(2, 5)}`,
+        date: todayStr,
+        startedAt,
+        endedAt: finishedAt,
+        durationMins: Math.max(1, durationMins),
+        activityType: 'HEALTH_REST',
+        goalId: healthGoal?.id,
+        title,
+        source: 'MANUAL_LOG',
+      };
+      persistDb((prev) => ({
+        ...prev,
+        focusSessionLogs: [logItem, ...(prev.focusSessionLogs || [])],
+      }));
+    },
+    [dbRef, todayStr, persistDb]
+  );
+
+  // =========================================================================
+  // MINI-APP #7: BRAIN GYM (LUYỆN NÃO KHOA HỌC — MINDSHARP)
+  // =========================================================================
+  const brainHubData = useMemo<BrainHubData>(
+    () => normalizeBrainHubData(db.brainHub),
+    [db.brainHub]
+  );
+
+  const brainTabPill = useMemo(() => {
+    const st = computeBrainProfileStats(brainHubData, todayStr);
+    if (st.dailyCircuitDoneToday) return `⚡ ${st.brainIndex}`;
+    if (st.streakDays > 0) return `🔥 ${st.streakDays}d`;
+    return `🧠 ${st.brainIndex}`;
+  }, [brainHubData, todayStr]);
+
+  const handleUpdateBrainHub = useCallback(
+    (updater: (prev: BrainHubData) => BrainHubData) => {
+      persistDb((prev) => {
+        const current = normalizeBrainHubData(prev.brainHub);
+        return {
+          ...prev,
+          brainHub: updater(current),
+        };
+      });
+    },
+    [persistDb]
+  );
+
+  const handleStartBrainPomodoro = useCallback(
+    (title: string, mins: number, notes: string) => {
+      const cleanTitle = title.trim() || '🧠 Luyện Não Khoa Học — MindSharp';
+      const existing = dbRef.current.dailyStrikes.find(
+        (s) => s.date === todayStr && s.title === cleanTitle && s.status !== 'COMPLETED'
+      );
+      if (existing) {
+        soundEngine.playTempleBell(0.8);
+        enterFocusModeForStrike(existing, true);
+        setIsFocusMinimized(true);
+        return;
+      }
+
+      const brainGoal = dbRef.current.peakGoals.find(
+        (g) =>
+          !g.isCompleted &&
+          /luyện não|trí nhớ|tính toán|não bộ|tư duy|logic|brain|iq/i.test(
+            `${g.title} ${g.category || ''}`
+          )
+      );
+      const now = Date.now();
+      const created: DailyStrikeTodoEntity = {
+        id: `brain-strike-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        goalId: brainGoal ? brainGoal.id : SIDE_QUEST_GOAL_ID,
+        date: todayStr,
+        title: cleanTitle,
+        notes: notes || 'Khởi tạo từ Mini-App Luyện Não — MindSharp',
+        activityType: 'STUDY',
+        status: 'IN_PROGRESS',
+        requiredPomodoroMins: Math.max(5, Math.min(90, Math.round(mins || 15))),
+        completedPomodoroMins: 0,
+        pomodoroSessionsCount: 0,
+        requiresPhoto: false,
+        proofPhotoUri: null,
+        proofPhotosList: [],
+        proofAnalysis: null,
+        createdAt: now,
+      };
+      soundEngine.playTempleBell(0.85);
+      persistDb((prev) => ({
+        ...prev,
+        dailyStrikes: [created, ...prev.dailyStrikes],
+      }));
+      enterFocusModeForStrike(created, true);
+      setIsFocusMinimized(true);
+    },
+    [dbRef, todayStr, enterFocusModeForStrike, persistDb]
+  );
+
+  const handleLogBrainSessionToMonkAudit = useCallback(
+    (title: string, startedAt: number, finishedAt: number, durationMins: number) => {
+      const brainGoal = dbRef.current.peakGoals.find(
+        (g) =>
+          !g.isCompleted &&
+          /luyện não|trí nhớ|tính toán|não bộ|tư duy|logic|brain|iq/i.test(
+            `${g.title} ${g.category || ''}`
+          )
+      );
+      const logItem: FocusSessionLogEntity = {
+        id: `brain-audit-${finishedAt}-${Math.random().toString(36).slice(2, 5)}`,
+        date: todayStr,
+        startedAt,
+        endedAt: finishedAt,
+        durationMins: Math.max(1, durationMins),
+        activityType: 'STUDY',
+        goalId: brainGoal?.id,
+        title,
+        source: 'MANUAL_LOG',
+      };
+      persistDb((prev) => ({
+        ...prev,
+        focusSessionLogs: [logItem, ...(prev.focusSessionLogs || [])],
+      }));
+    },
+    [dbRef, todayStr, persistDb]
+  );
+
   const handleUpdateHuayuHub = useCallback(
     (updater: (prev: HuayuHubData) => HuayuHubData) => {
       persistDb((prev) => {
@@ -1013,7 +1289,7 @@ export const App: React.FC = () => {
       running: pomoRunning,
       isOvertime,
       isBreak: false,
-      isSideQuest: focusedStrike.goalId === SIDE_QUEST_GOAL_ID,
+      isSideQuest: isStrikeSideQuest(focusedStrike),
       clockText,
       subText,
       progressPct,
@@ -1063,7 +1339,7 @@ export const App: React.FC = () => {
         running: pomoRunning,
         isOvertime: timerMode === 'POMODORO' && overtimeSeconds > 0,
         isBreak: false,
-        isSideQuest: focusedStrike.goalId === SIDE_QUEST_GOAL_ID,
+        isSideQuest: isStrikeSideQuest(focusedStrike),
         strikeTitle: focusedStrike.title.split('\n')[0],
         pomoSecondsLeft,
         pomoTotalSeconds,
@@ -2108,13 +2384,24 @@ export const App: React.FC = () => {
 
   const getMountainStats = useCallback(
     (goalId: string): MountainStats => {
-      const goalStrikes = db.dailyStrikes.filter((s) => s.goalId === goalId);
+      const goalStrikes = db.dailyStrikes.filter(
+        (s) => s.goalId === goalId && !isStrikeSideQuest(s)
+      );
       const completedStrikes = goalStrikes.filter((s) => s.status === 'COMPLETED');
       const todayPendingStrikes = goalStrikes.filter((s) => s.status !== 'COMPLETED');
-      const totalPomoMins = goalStrikes.reduce(
+      const strikePomoMins = goalStrikes.reduce(
         (sum, s) => sum + (s.completedPomodoroMins || 0),
         0
       );
+      const unlinkedLogMins = (db.focusSessionLogs || [])
+        .filter(
+          (l) =>
+            l.goalId === goalId &&
+            !l.strikeId &&
+            l.activityType !== 'WORK_SHIFT'
+        )
+        .reduce((sum, l) => sum + Math.max(0, l.durationMins || 0), 0);
+      const totalPomoMins = strikePomoMins + unlinkedLogMins;
       const totalPomoHours = Number((totalPomoMins / 60).toFixed(1));
 
       let proofPhotosCount = 0;
@@ -2142,7 +2429,7 @@ export const App: React.FC = () => {
         ).length,
       };
     },
-    [db.dailyStrikes, db.reflectionJournals, db.violations]
+    [db.dailyStrikes, db.focusSessionLogs, db.reflectionJournals, db.violations]
   );
 
   // Ritual Groups stats today (respecting weekday schedule, N/A skips, and conditional triggers)
@@ -2713,7 +3000,7 @@ export const App: React.FC = () => {
   const globalStats = useMemo(() => {
     const activeGoals = db.peakGoals.filter((g) => !g.isCompleted);
     const conqueredGoals = db.peakGoals.filter((g) => g.isCompleted);
-    const mountainStrikes = db.dailyStrikes.filter((s) => s.goalId !== SIDE_QUEST_GOAL_ID);
+    const mountainStrikes = db.dailyStrikes.filter((s) => !isStrikeSideQuest(s));
     const totalCompletedTodos = mountainStrikes.filter((s) => s.status === 'COMPLETED').length;
     const totalPomoMins = mountainStrikes.reduce(
       (sum, s) => sum + (s.completedPomodoroMins || 0),
@@ -2727,15 +3014,16 @@ export const App: React.FC = () => {
     };
   }, [db.peakGoals, db.dailyStrikes, db.sacredScrolls]);
 
-  // Side Quests stats (shift-aware across midnight for NIGHT shift)
+  // Side Quests stats (shift-aware across midnight for NIGHT shift — includes Chore sub-Pomodoros from Budget!)
   const sideQuestStats = useMemo(() => {
-    const all = db.dailyStrikes.filter((s) => s.goalId === SIDE_QUEST_GOAL_ID);
+    const all = db.dailyStrikes.filter((s) => isStrikeSideQuest(s));
     const today = all.filter((s) => s.date === todayStr);
     const doneToday = all.filter(
       (s) =>
         s.status === 'COMPLETED' &&
-        s.completedAt &&
-        getShiftDateStr(s.completedAt, activeShiftMode, nightShiftStartTime) === todayStr
+        (s.completedAt
+          ? getShiftDateStr(s.completedAt, activeShiftMode, nightShiftStartTime) === todayStr
+          : s.date === todayStr)
     );
     const pending = all.filter((s) => s.status !== 'COMPLETED');
     const focusMinsToday = doneToday.reduce((sum, s) => sum + (s.completedPomodoroMins || 0), 0);
@@ -2813,6 +3101,218 @@ export const App: React.FC = () => {
     [db, todayStr]
   );
 
+  const [timeAuditInitialSubTab, setTimeAuditInitialSubTab] = useState<
+    'TODAY_REALTIME' | 'MOUNTAIN_STATS' | 'CHARTS' | 'WEEKLY_REVIEW' | 'CHRONOTYPE'
+  >('TODAY_REALTIME');
+  const [timeAuditSubTabNonce, setTimeAuditSubTabNonce] = useState<number>(0);
+
+  const handleSaveDailyBudget = useCallback(
+    (plan: DailyMountainBudgetPlan, opts?: { silent?: boolean }) => {
+      soundEngine.playWoodenFish(opts?.silent ? 0.35 : 0.65);
+      const officialAllocs = (plan.allocations || []).filter((a) => !a.isBonusOffWindow);
+      const now = Date.now();
+      persistDb((prev) => {
+        // Sync matching today's budget-* strikes if user adjusted targetMins via -15p/+15p
+        const allocTargetByKey = new Map<string, number>();
+        for (const a of plan.allocations || []) {
+          const title = a.isBonusOffWindow ? `⚡ Ngoài quỹ: ${a.title}` : `🎯 Quỹ ngày: ${a.title}`;
+          allocTargetByKey.set(`${a.goalId}::${title}`, Math.max(5, Math.round(a.targetMins || 15)));
+        }
+        const syncedStrikes = prev.dailyStrikes.map((s) => {
+          if (s.date !== plan.date || !s.id.startsWith('budget-') || s.budgetSubTaskId) return s;
+          const nextTarget = allocTargetByKey.get(`${s.goalId}::${s.title}`);
+          if (!nextTarget || nextTarget === s.requiredPomodoroMins) return s;
+          const reached = (s.completedPomodoroMins || 0) >= nextTarget;
+          const hasPhoto =
+            Boolean(s.proofPhotoUri) ||
+            Boolean(s.proofPhotosList && s.proofPhotosList.length > 0);
+          const autoDone = s.status !== 'COMPLETED' && reached && (!s.requiresPhoto || hasPhoto);
+          return {
+            ...s,
+            requiredPomodoroMins: nextTarget,
+            status: autoDone ? ('COMPLETED' as const) : s.status,
+            completedAt: autoDone ? now : s.completedAt,
+          };
+        });
+
+        return {
+          ...prev,
+          dailyStrikes: syncedStrikes,
+          dailyMountainBudgets: {
+            ...(prev.dailyMountainBudgets || {}),
+            [plan.date]: plan,
+          },
+          lastMountainBudgetTemplate:
+            officialAllocs.length > 0
+              ? { ...plan, allocations: officialAllocs }
+              : prev.lastMountainBudgetTemplate
+              ? {
+                  ...prev.lastMountainBudgetTemplate,
+                  returnHomeTime: plan.returnHomeTime,
+                  bedTime: plan.bedTime,
+                  totalFreeMins: plan.totalFreeMins,
+                }
+              : undefined,
+        };
+      });
+      if (!opts?.silent) {
+        showSternMessage(
+          '🎯 ĐÃ CHỐT QUỸ THỜI GIAN HÔM NAY!',
+          `Đã chia ${plan.allocations.length} mục tiêu từ ${plan.returnHomeTime} → ${plan.bedTime}. Bấm ▶ Pomodoro trên từng ngọn núi (hoặc tạo Pomodoro con cho Việc vặt) để bắt đầu đếm ngược trừ giờ ngay!`,
+          'seal'
+        );
+      }
+    },
+    [persistDb, showSternMessage]
+  );
+
+  const handleStartBudgetPomodoro = useCallback(
+    (allocation: DailyMountainBudgetAllocation, durationMins: number) => {
+      const safeMins = Math.max(5, Math.min(180, Math.round(durationMins || 25)));
+      const targetMins = Math.max(5, Math.round(allocation.targetMins || safeMins));
+      const budgetTitle = allocation.isBonusOffWindow
+        ? `⚡ Ngoài quỹ: ${allocation.title}`
+        : `🎯 Quỹ ngày: ${allocation.title}`;
+
+      // If Focus timer is already running for this allocation, simply maximize it!
+      if (
+        focusedStrike &&
+        focusedStrike.date === todayStr &&
+        focusedStrike.goalId === allocation.goalId &&
+        focusedStrike.title === budgetTitle &&
+        !focusedStrike.budgetSubTaskId
+      ) {
+        setIsFocusMinimized(false);
+        return;
+      }
+
+      // Reuse today's matching strike (even if already COMPLETED for "Cày thêm 25p") to avoid duplicate Todo rows!
+      const existing = dbRef.current.dailyStrikes.find(
+        (s) =>
+          s.date === todayStr &&
+          s.goalId === allocation.goalId &&
+          s.title === budgetTitle &&
+          !s.budgetSubTaskId
+      );
+
+      if (existing) {
+        const updated: DailyStrikeTodoEntity = {
+          ...existing,
+          requiredPomodoroMins: targetMins,
+          status: existing.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS',
+        };
+        persistDb((prev) => ({
+          ...prev,
+          dailyStrikes: prev.dailyStrikes.map((s) => (s.id === existing.id ? updated : s)),
+        }));
+        soundEngine.playTempleBell(0.8);
+        openFocusStrike(updated, true, safeMins);
+        return;
+      }
+
+      const now = Date.now();
+      const created: DailyStrikeTodoEntity = {
+        id: `budget-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        goalId: allocation.goalId,
+        date: todayStr,
+        title: budgetTitle,
+        notes: `Tự động tạo từ Quỹ thời gian hôm nay (${allocation.title} — mục tiêu ${targetMins}p).`,
+        activityType: allocation.activityType,
+        status: 'IN_PROGRESS',
+        requiredPomodoroMins: targetMins,
+        completedPomodoroMins: 0,
+        pomodoroSessionsCount: 0,
+        requiresPhoto: false,
+        proofPhotoUri: null,
+        proofPhotosList: [],
+        proofAnalysis: null,
+        createdAt: now,
+      };
+      persistDb((prev) => ({
+        ...prev,
+        dailyStrikes: [created, ...prev.dailyStrikes],
+      }));
+      soundEngine.playTempleBell(0.85);
+      openFocusStrike(created, true, safeMins);
+    },
+    [focusedStrike, todayStr, dbRef, persistDb, openFocusStrike]
+  );
+
+  const handleStartBudgetSubTaskPomodoro = useCallback(
+    (
+      allocation: DailyMountainBudgetAllocation,
+      subTask: DailyBudgetSubTask,
+      durationMins: number
+    ) => {
+      const safeMins = Math.max(5, Math.min(180, Math.round(durationMins || subTask.targetMins || 15)));
+      const subTargetMins = Math.max(5, Math.round(subTask.targetMins || safeMins));
+      if (
+        focusedStrike &&
+        focusedStrike.date === todayStr &&
+        focusedStrike.budgetSubTaskId === subTask.id
+      ) {
+        setIsFocusMinimized(false);
+        return;
+      }
+
+      // Reuse today's sub-task strike (including COMPLETED when clicking "Chạy thêm") to avoid duplicate rows!
+      const existing = dbRef.current.dailyStrikes.find(
+        (s) => s.date === todayStr && s.budgetSubTaskId === subTask.id
+      );
+
+      if (existing) {
+        const updated: DailyStrikeTodoEntity = {
+          ...existing,
+          title: subTask.title,
+          activityType: 'CHORE',
+          requiredPomodoroMins: subTargetMins,
+          status: existing.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS',
+        };
+        persistDb((prev) => ({
+          ...prev,
+          dailyStrikes: prev.dailyStrikes.map((s) => (s.id === existing.id ? updated : s)),
+        }));
+        soundEngine.playTempleBell(0.8);
+        openFocusStrike(updated, true, safeMins);
+        return;
+      }
+
+      const now = Date.now();
+      const created: DailyStrikeTodoEntity = {
+        id: `budget-sub-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        goalId: allocation.goalId,
+        date: todayStr,
+        title: subTask.title,
+        notes: `Pomodoro con của "${allocation.title}" (tự trừ vào tổng quỹ ${allocation.targetMins}p việc vặt hôm nay).`,
+        activityType: 'CHORE',
+        budgetSubTaskId: subTask.id,
+        status: 'IN_PROGRESS',
+        requiredPomodoroMins: subTargetMins,
+        completedPomodoroMins: 0,
+        pomodoroSessionsCount: 0,
+        requiresPhoto: false,
+        proofPhotoUri: null,
+        proofPhotosList: [],
+        proofAnalysis: null,
+        createdAt: now,
+      };
+      persistDb((prev) => ({
+        ...prev,
+        dailyStrikes: [created, ...prev.dailyStrikes],
+      }));
+      soundEngine.playTempleBell(0.85);
+      openFocusStrike(created, true, safeMins);
+    },
+    [focusedStrike, todayStr, dbRef, persistDb, openFocusStrike]
+  );
+
+  const handleOpenMountainStats = useCallback(() => {
+    setTimeAuditInitialSubTab('MOUNTAIN_STATS');
+    setTimeAuditSubTabNonce((n) => n + 1);
+    setOuterTab('TIME_AUDIT');
+    setSelectedGoalId(null);
+  }, []);
+
   const handleQuickCreateUnifiedTask = useCallback(
     (params: {
       goalId: string;
@@ -2863,16 +3363,21 @@ export const App: React.FC = () => {
     [todayStr, persistDb, openFocusStrike, showSternMessage]
   );
 
-  // Direct Reflection Journal Shortcut & Dedicated Standalone Sleep Handlers
+  // Direct Reflection Journal Shortcut (Gentle reminder only — NO violation penalty!)
   const todayJournalStatus = useMemo(() => {
     const validGoalIds = new Set(db.peakGoals.map((g) => g.id));
     const todayMountainStrikes = db.dailyStrikes.filter(
       (s) => s.date === todayStr && validGoalIds.has(s.goalId)
     );
     const hasTodayMountainStrikes = todayMountainStrikes.length > 0;
+    const hasTodayBudget = Boolean(db.dailyMountainBudgets?.[todayStr]?.allocations?.length);
+    const hasActiveGoals = db.peakGoals.some((g) => !g.isCompleted);
     const hasWrittenJournalToday = db.reflectionJournals.some((j) => j.date === todayStr);
+    // Remind gently whenever reminder toggle isn't explicitly disabled and user hasn't reflected today
     const needsJournalToday =
-      lawConfig.journalLawEnabled && hasTodayMountainStrikes && !hasWrittenJournalToday;
+      lawConfig.journalLawEnabled !== false &&
+      (hasTodayMountainStrikes || hasTodayBudget || hasActiveGoals) &&
+      !hasWrittenJournalToday;
 
     // Pick best mountain: most recently touched strike today -> first active goal -> first goal
     let preferredGoalId: string | null = null;
@@ -2894,7 +3399,14 @@ export const App: React.FC = () => {
       preferredGoalId,
       todayMountainStrikesCount: todayMountainStrikes.length,
     };
-  }, [db.peakGoals, db.dailyStrikes, db.reflectionJournals, todayStr, lawConfig.journalLawEnabled]);
+  }, [
+    db.peakGoals,
+    db.dailyStrikes,
+    db.dailyMountainBudgets,
+    db.reflectionJournals,
+    todayStr,
+    lawConfig.journalLawEnabled,
+  ]);
 
   const handleOpenReflectionJournal = useCallback(
     (preferredGoalId?: string) => {
@@ -2924,16 +3436,38 @@ export const App: React.FC = () => {
       durationMins: number;
       startTime?: string;
       endTime?: string;
+      silent?: boolean;
     }) => {
       const safeMins = Math.max(30, Math.min(16 * 60, Math.round(params.durationMins || 420)));
       const now = Date.now();
-      soundEngine.playWoodblockStampSound();
+      if (!params.silent) {
+        soundEngine.playWoodblockStampSound();
+      }
+      const nextBedFromSleep =
+        activeShiftMode === 'DAY' && params.startTime ? params.startTime : undefined;
 
       if (params.scope === 'TODAY_ONLY') {
         persistDb((prev) => {
           const existingWork = prev.dailyWorkShiftLogs?.[todayStr];
+          const existingBudget = prev.dailyMountainBudgets?.[todayStr];
+          const nextBudgets =
+            nextBedFromSleep && existingBudget
+              ? {
+                  ...(prev.dailyMountainBudgets || {}),
+                  [todayStr]: {
+                    ...existingBudget,
+                    bedTime: nextBedFromSleep,
+                    totalFreeMins: computeFreeWindowMins(
+                      existingBudget.returnHomeTime,
+                      nextBedFromSleep
+                    ),
+                    updatedAt: now,
+                  },
+                }
+              : prev.dailyMountainBudgets;
           return {
             ...prev,
+            dailyMountainBudgets: nextBudgets,
             dailySleepLogs: {
               ...(prev.dailySleepLogs || {}),
               [todayStr]: {
@@ -2955,17 +3489,19 @@ export const App: React.FC = () => {
               : prev.dailyWorkShiftLogs,
           };
         });
-        showSternMessage(
-          `🛏️ ĐÃ LƯU GIỜ NGỦ HÔM NAY: ${formatDurationHM(safeMins)}`,
-          params.startTime && params.endTime
-            ? `Đã ghi nhận giấc ngủ ${params.startTime}–${params.endTime} (${formatDurationHM(
-                safeMins
-              )}) cho ngày ${todayStr} và cập nhật Quỹ Thời Gian 24h!`
-            : `Đã ghi nhận thời gian ngủ ${formatDurationHM(
-                safeMins
-              )} cho ngày ${todayStr} và cập nhật Quỹ Thời Gian 24h!`,
-          'seal'
-        );
+        if (!params.silent) {
+          showSternMessage(
+            `🛏️ ĐÃ LƯU GIỜ NGỦ HÔM NAY: ${formatDurationHM(safeMins)}`,
+            params.startTime && params.endTime
+              ? `Đã ghi nhận giấc ngủ ${params.startTime}–${params.endTime} (${formatDurationHM(
+                  safeMins
+                )}) cho ngày ${todayStr} và cập nhật Quỹ Thời Gian!`
+              : `Đã ghi nhận thời gian ngủ ${formatDurationHM(
+                  safeMins
+                )} cho ngày ${todayStr} và cập nhật Quỹ Thời Gian!`,
+            'seal'
+          );
+        }
       } else {
         const nextHours = Number((safeMins / 60).toFixed(2));
         persistDb((prev) => {
@@ -2985,8 +3521,37 @@ export const App: React.FC = () => {
                 endTime: params.endTime,
               })
             : prev.climbingSchedulePlan;
+          const existingBudget = prev.dailyMountainBudgets?.[todayStr];
+          const nextBudgets =
+            nextBedFromSleep && existingBudget
+              ? {
+                  ...(prev.dailyMountainBudgets || {}),
+                  [todayStr]: {
+                    ...existingBudget,
+                    bedTime: nextBedFromSleep,
+                    totalFreeMins: computeFreeWindowMins(
+                      existingBudget.returnHomeTime,
+                      nextBedFromSleep
+                    ),
+                    updatedAt: now,
+                  },
+                }
+              : prev.dailyMountainBudgets;
+          const nextTemplate =
+            nextBedFromSleep && prev.lastMountainBudgetTemplate
+              ? {
+                  ...prev.lastMountainBudgetTemplate,
+                  bedTime: nextBedFromSleep,
+                  totalFreeMins: computeFreeWindowMins(
+                    prev.lastMountainBudgetTemplate.returnHomeTime,
+                    nextBedFromSleep
+                  ),
+                }
+              : prev.lastMountainBudgetTemplate;
           return {
             ...prev,
+            dailyMountainBudgets: nextBudgets,
+            lastMountainBudgetTemplate: nextTemplate,
             dailySleepLogs: nextDailySleep,
             dailyWorkShiftLogs: nextWorkLogs,
             climbingSchedulePlan: nextPlan,
@@ -2999,14 +3564,16 @@ export const App: React.FC = () => {
             },
           };
         });
-        showSternMessage(
-          `🌙 ĐÃ ĐẶT GIỜ NGỦ MẶC ĐỊNH: ${formatDurationHM(safeMins)}`,
-          'Đã cập nhật mặc định hằng ngày & tự động đồng bộ khung Ngủ trong Lịch Trình AI 7 ngày!',
-          'seal'
-        );
+        if (!params.silent) {
+          showSternMessage(
+            `🌙 ĐÃ ĐẶT GIỜ NGỦ MẶC ĐỊNH: ${formatDurationHM(safeMins)}`,
+            'Đã cập nhật mặc định hằng ngày, Quỹ Thời Gian & tự động đồng bộ khung Ngủ trong Lịch Trình AI 7 ngày!',
+            'seal'
+          );
+        }
       }
     },
-    [todayStr, persistDb, showSternMessage]
+    [todayStr, activeShiftMode, persistDb, showSternMessage]
   );
 
   const handleClearTodaySleepOverride = useCallback(() => {
@@ -3972,7 +4539,9 @@ export const App: React.FC = () => {
         content: params.content,
         category: params.category,
         goalId:
-          focusedStrike && focusedStrike.goalId !== SIDE_QUEST_GOAL_ID
+          focusedStrike &&
+          !isStrikeSideQuest(focusedStrike) &&
+          db.peakGoals.some((g) => g.id === focusedStrike.goalId)
             ? focusedStrike.goalId
             : undefined,
         timeSavedHint: params.timeSavedHint,
@@ -4016,10 +4585,15 @@ export const App: React.FC = () => {
     [todayStr, persistDb, showSternMessage]
   );
 
-  const focusIsSideQuest = focusedStrike?.goalId === SIDE_QUEST_GOAL_ID;
+  const focusIsSideQuest = focusedStrike ? isStrikeSideQuest(focusedStrike) : false;
   const focusContextTitle = focusIsSideQuest
-    ? '🧹 Việc Vặt (Không Goal)'
-    : db.peakGoals.find((g) => g.id === focusedStrike?.goalId)?.title || 'Đỉnh Núi đã xóa';
+    ? '🧹 Việc Vặt & Sinh Hoạt'
+    : db.peakGoals.find((g) => g.id === focusedStrike?.goalId)?.title ||
+      (focusedStrike && isStrikeBonusOffWindowTitle(focusedStrike.title)
+        ? '⚡ Tranh Thủ Ngoài Quỹ'
+        : focusedStrike?.goalId?.startsWith('CUSTOM::')
+        ? '🎯 Quỹ Thời Gian Hôm Nay'
+        : 'Đỉnh Núi đã xóa');
 
   const todayTimeAudit = useMemo(
     () => computeDayTimeAudit(db, todayStr, todayStr, nowTick, liveActiveSession),
@@ -4440,6 +5014,28 @@ export const App: React.FC = () => {
                 {db.passwordVault ? `🔒 ${db.passwordVault.itemCountHint ?? 0}` : '🔒 Mới'}
               </span>
             </button>
+
+            <button
+              type="button"
+              className={`super-app-tab ${activeSuperApp === 'FITNESS' ? 'is-active is-fitness' : ''}`}
+              onClick={() => handleSwitchSuperApp('FITNESS')}
+              title="Body Forge — Thể Hình 11 Nhóm Cơ (Bản đồ giải phẫu 2 mặt • Insight cơ sinh học • Phòng tập & Kiểm toán 11 nhóm cơ) • Phím tắt Alt+6"
+            >
+              <Dumbbell size={15} />
+              <span className="super-app-tab-name">Thể Hình 11 Cơ</span>
+              <span className="super-app-tab-pill">{fitnessTabPill}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`super-app-tab ${activeSuperApp === 'BRAIN' ? 'is-active is-brain' : ''}`}
+              onClick={() => handleSwitchSuperApp('BRAIN')}
+              title="MindSharp — Luyện Não Khoa Học (Tính nhẩm siêu tốc • Dual N-Back • Stroop • Chuyển ngữ cảnh • Logic & Trí nhớ) • Phím tắt Alt+7"
+            >
+              <Brain size={15} />
+              <span className="super-app-tab-name">Luyện Não</span>
+              <span className="super-app-tab-pill">{brainTabPill}</span>
+            </button>
           </div>
 
           <div className="super-app-right-meta">
@@ -4515,8 +5111,8 @@ export const App: React.FC = () => {
               </button>
             )}
 
-            <span className="super-app-hotkey-hint" title="Phím tắt chuyển nhanh giữa 5 ứng dụng">
-              Alt + 1..5
+            <span className="super-app-hotkey-hint" title="Phím tắt chuyển nhanh giữa 7 ứng dụng">
+              Alt + 1..7
             </span>
           </div>
         </div>
@@ -4621,17 +5217,24 @@ export const App: React.FC = () => {
                   type="button"
                   className={`header-cmd-pill ${
                     todayJournalStatus.needsJournalToday
-                      ? 'header-pill-urgent-red'
+                      ? 'header-pill-urgent-amber'
                       : todayJournalStatus.hasWrittenJournalToday
                       ? 'header-pill-journal-done'
                       : ''
                   }`}
                   onClick={() => handleOpenReflectionJournal()}
+                  title={
+                    todayJournalStatus.needsJournalToday
+                      ? 'Nhắc nhở: Hôm nay bạn chưa viết Tự Vấn (không tính vi phạm) — bấm để vào viết ngay!'
+                      : todayJournalStatus.hasWrittenJournalToday
+                      ? 'Hôm nay đã viết Tự Vấn ✓'
+                      : 'Mở màn hình Viết Tự Vấn'
+                  }
                 >
                   <Edit3 size={12} />
                   <span>
                     {todayJournalStatus.needsJournalToday
-                      ? 'Viết Tự Vấn'
+                      ? 'Chưa Tự Vấn'
                       : todayJournalStatus.hasWrittenJournalToday
                       ? 'Tự Vấn ✓'
                       : 'Tự Vấn'}
@@ -4881,7 +5484,7 @@ export const App: React.FC = () => {
                   type="button"
                   className={`header-cmd-pill ${
                     todayJournalStatus.needsJournalToday
-                      ? 'header-pill-urgent-red'
+                      ? 'header-pill-urgent-amber'
                       : todayJournalStatus.hasWrittenJournalToday
                       ? 'header-pill-journal-done'
                       : ''
@@ -4889,14 +5492,14 @@ export const App: React.FC = () => {
                   onClick={() => handleOpenReflectionJournal()}
                   title={
                     todayJournalStatus.needsJournalToday
-                      ? `Hôm nay đã có ${todayJournalStatus.todayMountainStrikesCount} Công Phá nhưng chưa viết Tự Vấn! Bấm để nhảy thẳng tới trang Viết Tự Vấn ngay.`
+                      ? 'Nhắc nhở: Hôm nay bạn chưa viết Tự Vấn (không còn tính vi phạm) — hãy dành 2 phút viết Tự Vấn cuối ngày nhé!'
                       : todayJournalStatus.hasWrittenJournalToday
                       ? 'Hôm nay đã viết Tự Vấn (bấm để xem hoặc viết thêm)'
                       : 'Nhảy thẳng tới màn hình Viết Tự Vấn mà không cần đi tìm từng Đỉnh Núi'
                   }
                 >
                   {todayJournalStatus.needsJournalToday ? (
-                    <span className="urgent-ping-dot is-red" />
+                    <span className="urgent-ping-dot is-amber" />
                   ) : (
                     <Edit3
                       size={12}
@@ -4905,9 +5508,9 @@ export const App: React.FC = () => {
                   )}
                   <span>
                     {todayJournalStatus.needsJournalToday
-                      ? '✍️ Viết Tự Vấn (Chưa viết)'
+                      ? '📝 Chưa viết Tự Vấn'
                       : todayJournalStatus.hasWrittenJournalToday
-                      ? '✍️ Tự Vấn ✓'
+                      ? '✍️ Đã Tự Vấn ✓'
                       : '✍️ Viết Tự Vấn'}
                   </span>
                 </button>
@@ -5712,6 +6315,32 @@ export const App: React.FC = () => {
           />
         )}
 
+        {!isFocusFullScreen && activeSuperApp === 'FITNESS' && (
+          <FitnessHubView
+            data={fitnessHubData}
+            todayStr={todayStr}
+            initialSubTab={fitnessInitialSubTab}
+            initialMuscleId={fitnessInitialMuscleId}
+            onUpdateData={handleUpdateFitnessHub}
+            onStartWorkoutPomodoro={handleStartFitnessPomodoro}
+            onLogWorkoutToMonkAudit={handleLogFitnessWorkoutToMonkAudit}
+            onShowMessage={showSternMessage}
+          />
+        )}
+
+        {!isFocusFullScreen && activeSuperApp === 'BRAIN' && (
+          <BrainGymView
+            data={brainHubData}
+            todayStr={todayStr}
+            initialSubTab={brainInitialSubTab}
+            initialLaunchRequest={brainLaunchRequest}
+            onUpdateData={handleUpdateBrainHub}
+            onStartBrainPomodoro={handleStartBrainPomodoro}
+            onLogBrainSessionToMonkAudit={handleLogBrainSessionToMonkAudit}
+            onShowMessage={showSternMessage}
+          />
+        )}
+
         {!isFocusFullScreen && activeSuperApp === 'MONK' && !selectedGoal && (
           <>
             {outerTab === 'GOALS_LIST' && (
@@ -5750,6 +6379,13 @@ export const App: React.FC = () => {
                 onNavigateToGoal={selectGoalMinimizeFocusCb}
                 onNavigateToSideQuests={navigateToSideQuestsCb}
                 onQuickCreateUnifiedTask={handleQuickCreateUnifiedTask}
+                liveActiveSession={liveActiveSession}
+                onSaveDailyBudget={handleSaveDailyBudget}
+                onStartBudgetPomodoro={handleStartBudgetPomodoro}
+                onStartBudgetSubTaskPomodoro={handleStartBudgetSubTaskPomodoro}
+                onOpenMountainStats={handleOpenMountainStats}
+                onOpenReflectionJournal={handleOpenReflectionJournal}
+                onSaveSleep={handleSaveSleep}
                 onZoomPhoto={setZoomedHistoryPhoto}
               />
             )}
@@ -5808,6 +6444,8 @@ export const App: React.FC = () => {
                   dayShiftStartTime={dayShiftStartTime}
                   nightShiftStartTime={nightShiftStartTime}
                   liveActiveSession={liveActiveSession}
+                  initialSubTab={timeAuditInitialSubTab}
+                  initialSubTabNonce={timeAuditSubTabNonce}
                   suggestedReturnHome={daemonStatus?.suggestedReturnHome}
                   onDismissReturnHomeSuggestion={handleDismissReturnHomeSuggestion}
                   onAddManualTimeLog={handleAddManualTimeLog}
@@ -5823,6 +6461,7 @@ export const App: React.FC = () => {
                   onSnoozePomoIdle={handleSnoozePomoIdle}
                   onGoToAIScheduleTab={goToAIScheduleTabCb}
                   onSelectGoal={selectGoalMinimizeFocusCb}
+                  onOpenReflectionJournal={handleOpenReflectionJournal}
                 />
               )}
 
@@ -6139,6 +6778,20 @@ export const App: React.FC = () => {
         }}
         onOpenPasswordVault={() => {
           handleSwitchSuperApp('VAULT');
+        }}
+        onOpenFitnessHub={(targetSubTab = 'ANATOMY', targetMuscleId) => {
+          setFitnessInitialSubTab(targetSubTab);
+          if (targetMuscleId) setFitnessInitialMuscleId(targetMuscleId);
+          handleSwitchSuperApp('FITNESS');
+        }}
+        onOpenBrainGym={(targetSubTab = 'ARENA', launch) => {
+          setBrainInitialSubTab(targetSubTab);
+          if (launch) {
+            setBrainLaunchRequest({ ...launch, nonce: Date.now() });
+          } else {
+            setBrainLaunchRequest(null);
+          }
+          handleSwitchSuperApp('BRAIN');
         }}
         onSelectGoal={(goalId) => {
           handleSwitchSuperApp('MONK');

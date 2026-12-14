@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bot,
   Camera,
@@ -9,20 +9,21 @@ import {
   Edit3,
   FileText,
   Flame,
+  LayoutGrid,
+  List,
   Mountain,
   Plus,
-  Square,
+  Search,
   Swords,
   Trash2,
 } from 'lucide-react';
 import { AIClimbingSchedulePlan, PeakGoalEntity } from '../types/models';
-import { WoodblockSealSvg } from '../components/WoodblockSealSvg';
 import {
   getDayOfWeekFromDateStr,
   isSlotActiveNow,
   WEEKDAY_LABELS,
 } from '../services/aiSchedulePlanner';
-import { TabPurposeBanner } from '../components/TabPurposeBanner';
+import { inferIconForGoal } from '../services/mountainBudgetEngine';
 
 export interface MountainStats {
   totalStrikes: number;
@@ -50,357 +51,615 @@ interface GoalsHubViewProps {
   onGoToAISchedule: () => void;
 }
 
-export const GoalsHubView: React.FC<GoalsHubViewProps> = React.memo(({
-  peakGoals,
-  nowTick,
-  todayStr,
-  climbingSchedulePlan,
-  getMountainStats,
-  onOpenCreateGoalModal,
-  onOpenEditGoalModal,
-  onSelectGoal,
-  onToggleChecklistItem,
-  onRequestDeleteGoal,
-  onGoToRituals,
-  onGoToAISchedule,
-}) => {
-  const todayDow = useMemo(() => getDayOfWeekFromDateStr(todayStr), [todayStr]);
-  const todayScheduleDay = useMemo(() => {
-    if (!climbingSchedulePlan) return null;
-    return climbingSchedulePlan.days.find((d) => d.dayOfWeek === todayDow) || null;
-  }, [climbingSchedulePlan, todayDow]);
+type GoalsViewMode = 'GRID' | 'LIST';
+type GoalsQuickFilter = 'ALL' | 'TODAY_SCHEDULE' | 'HAS_PENDING' | 'COMPLETED';
 
-  const todayClimbSlotsByGoal = useMemo(() => {
-    const map = new Map<string, string[]>();
-    if (!todayScheduleDay) return map;
-    for (const slot of todayScheduleDay.slots) {
-      if (slot.kind === 'CLIMB' && slot.goalId) {
-        const list = map.get(slot.goalId) || [];
-        list.push(`${slot.startTime}–${slot.endTime}`);
-        map.set(slot.goalId, list);
-      }
-    }
-    return map;
-  }, [todayScheduleDay]);
+const VIEW_MODE_KEY = 'LEN_NUI_GOALS_VIEW_MODE_V1';
+
+function isBoilerplateDesc(text?: string): boolean {
+  const clean = (text || '').trim().toLowerCase();
+  if (!clean) return true;
+  return clean === 'mục tiêu trọng điểm cần chinh phục dứt điểm.';
+}
+
+/** Sleek 38px SVG Progress Ring for Mountain Cards */
+const MiniProgressRing: React.FC<{ pct: number; isCompleted: boolean }> = ({
+  pct,
+  isCompleted,
+}) => {
+  const safePct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  const r = 15.5;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - safePct / 100);
   return (
-    <section className="module-block">
-      <div className="section-header-row">
-        <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-          <span className="zen-tag-red">QUẢN LÝ TẬP TRUNG CÁC ĐỈNH NÚI (MULTI-GOAL TRACKER)</span>
-          <h2 className="section-title">
-            ⛰️ Danh Sách Các Ngọn Núi Đang Chinh Phục ({peakGoals.length} Đỉnh Núi)
-          </h2>
-          <TabPurposeBanner
-            purpose="Nơi quản lý tất cả các mục tiêu lớn (Đỉnh Núi) của cuộc đời bạn. Bấm vào từng ngọn núi để lên Todo Công Phá, chạy Pomodoro và lưu ảnh bằng chứng."
-            steps={[
-              'Dựng Đỉnh Núi mục tiêu lớn',
-              'Xem La Bàn Lịch AI hôm nay',
-              'Bấm vào 1 Đỉnh Núi để bắt đầu Công Phá',
-            ]}
-          />
+    <div className={`mhc-ring-wrap ${isCompleted ? 'is-done' : ''}`} title={`Tiến độ ${safePct}%`}>
+      <svg width="38" height="38" viewBox="0 0 38 38" className="mhc-ring-svg">
+        <circle
+          cx="19"
+          cy="19"
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.08)"
+          strokeWidth="3"
+        />
+        <circle
+          cx="19"
+          cy="19"
+          r={r}
+          fill="none"
+          stroke={isCompleted ? '#f0c878' : safePct > 0 ? '#4bf070' : '#4a6b5d'}
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          transform="rotate(-90 19 19)"
+        />
+      </svg>
+      <span className="mhc-ring-label">{isCompleted ? '🏆' : `${safePct}%`}</span>
+    </div>
+  );
+};
+
+export const GoalsHubView: React.FC<GoalsHubViewProps> = React.memo(
+  ({
+    peakGoals,
+    nowTick,
+    todayStr,
+    climbingSchedulePlan,
+    getMountainStats,
+    onOpenCreateGoalModal,
+    onOpenEditGoalModal,
+    onSelectGoal,
+    onRequestDeleteGoal,
+    onGoToRituals,
+    onGoToAISchedule,
+  }) => {
+    const [viewMode, setViewMode] = useState<GoalsViewMode>(() => {
+      try {
+        const saved = localStorage.getItem(VIEW_MODE_KEY);
+        return saved === 'LIST' ? 'LIST' : 'GRID';
+      } catch {
+        return 'GRID';
+      }
+    });
+    const [searchQuery, setSearchQuery] = useState('');
+    const [quickFilter, setQuickFilter] = useState<GoalsQuickFilter>('ALL');
+    const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+
+    const handleChangeViewMode = (mode: GoalsViewMode) => {
+      setViewMode(mode);
+      try {
+        localStorage.setItem(VIEW_MODE_KEY, mode);
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    const todayDow = useMemo(() => getDayOfWeekFromDateStr(todayStr), [todayStr]);
+    const todayScheduleDay = useMemo(() => {
+      if (!climbingSchedulePlan) return null;
+      return climbingSchedulePlan.days.find((d) => d.dayOfWeek === todayDow) || null;
+    }, [climbingSchedulePlan, todayDow]);
+
+    // Only keep actual CLIMB slots for the sleek 1-row today compass strip (drop sleep/prep/break clutter!)
+    const todayClimbSlots = useMemo(() => {
+      if (!todayScheduleDay) return [];
+      return todayScheduleDay.slots.filter((s) => s.kind === 'CLIMB');
+    }, [todayScheduleDay]);
+
+    const todayClimbSlotsByGoal = useMemo(() => {
+      const map = new Map<string, string[]>();
+      for (const slot of todayClimbSlots) {
+        if (slot.goalId) {
+          const list = map.get(slot.goalId) || [];
+          list.push(`${slot.startTime}–${slot.endTime}`);
+          map.set(slot.goalId, list);
+        }
+      }
+      return map;
+    }, [todayClimbSlots]);
+
+    const categories = useMemo(() => {
+      const set = new Set<string>();
+      for (const g of peakGoals) {
+        const c = (g.category || '').trim();
+        if (c) set.add(c);
+      }
+      return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [peakGoals]);
+
+    const enrichedGoals = useMemo(() => {
+      return peakGoals.map((goal, idx) => {
+        const stats = getMountainStats(goal.id);
+        const daysClimbing = Math.max(
+          1,
+          Math.ceil((nowTick - (goal.createdAt || nowTick)) / 86400000)
+        );
+        const todaySlotTimes = todayClimbSlotsByGoal.get(goal.id) || [];
+        const milestonesTotal = goal.milestones?.length || 0;
+        const milestonesDone = goal.milestones?.filter((m) => m.isCompleted).length || 0;
+        const icon = inferIconForGoal(goal.title, goal.category);
+        return {
+          goal,
+          index: idx + 1,
+          stats,
+          daysClimbing,
+          todaySlotTimes,
+          milestonesTotal,
+          milestonesDone,
+          icon,
+        };
+      });
+    }, [peakGoals, getMountainStats, nowTick, todayClimbSlotsByGoal]);
+
+    const counts = useMemo(() => {
+      let active = 0;
+      let completed = 0;
+      let scheduledToday = 0;
+      let hasPending = 0;
+      for (const item of enrichedGoals) {
+        if (item.goal.isCompleted) completed++;
+        else active++;
+        if (item.todaySlotTimes.length > 0) scheduledToday++;
+        if (!item.goal.isCompleted && item.stats.pendingCount > 0) hasPending++;
+      }
+      return { active, completed, scheduledToday, hasPending };
+    }, [enrichedGoals]);
+
+    const visibleGoals = useMemo(() => {
+      const q = searchQuery.trim().toLowerCase();
+      return enrichedGoals.filter((item) => {
+        if (quickFilter === 'TODAY_SCHEDULE' && item.todaySlotTimes.length === 0) return false;
+        if (quickFilter === 'HAS_PENDING' && (item.goal.isCompleted || item.stats.pendingCount === 0))
+          return false;
+        if (quickFilter === 'COMPLETED' && !item.goal.isCompleted) return false;
+        if (categoryFilter !== 'ALL' && (item.goal.category || '').trim() !== categoryFilter)
+          return false;
+        if (q) {
+          const hay = `${item.goal.title} ${item.goal.category || ''} ${item.goal.description || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }, [enrichedGoals, quickFilter, categoryFilter, searchQuery]);
+
+    return (
+      <section className="module-block">
+        {/* SLEEK HEADER */}
+        <div className="mhc-hub-header">
+          <div>
+            <span className="zen-tag-red">CÁC ĐỈNH NÚI MỤC TIÊU (MULTI-GOAL TRACKER)</span>
+            <h2 className="section-title" style={{ marginTop: 4, fontSize: 22 }}>
+              ⛰️ {peakGoals.length} Đỉnh Núi Đang Theo Đuổi
+              {counts.completed > 0 && (
+                <small style={{ marginLeft: 10, fontSize: 13, color: '#f0c878', fontWeight: 600 }}>
+                  🏆 {counts.completed} đã chinh phục
+                </small>
+              )}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            className="zen-btn zen-btn-seal"
+            style={{ padding: '9px 16px', fontSize: 13.5 }}
+            onClick={onOpenCreateGoalModal}
+          >
+            <Plus size={16} />
+            <span>Dựng Đỉnh Núi Mới</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          className="zen-btn zen-btn-seal btn-large-ceremony"
-          onClick={onOpenCreateGoalModal}
-        >
-          <Plus size={18} />
-          <span>+ Dựng Ngọn Núi Mới (Tạo Goal Mới)</span>
-        </button>
-      </div>
+        {/* SLIM 1-LINE TODAY CLIMBING COMPASS (ONLY CLIMB SLOTS — ZERO SLEEP/BREAK NOISE!) */}
+        {peakGoals.length > 0 && (
+          <div className="mhc-compass-bar">
+            <div className="mhc-compass-label">
+              <Compass size={15} color="#f0c878" />
+              <strong>Lịch leo hôm nay ({WEEKDAY_LABELS[todayDow]}):</strong>
+            </div>
 
-      {/* Today's AI Climbing Plan Compass */}
-      {peakGoals.length > 0 && (
-        <div className="zen-card today-compass-banner">
-          {todayScheduleDay && todayScheduleDay.slots.length > 0 ? (
-            <>
-              <div className="today-compass-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <Compass size={20} color="#f0c878" />
-                  <strong style={{ fontSize: 16, color: '#F6F4EE' }}>
-                    🧭 LỊCH TRÌNH LEO NÚI HÔM NAY ({WEEKDAY_LABELS[todayDow]} —{' '}
-                    {climbingSchedulePlan?.shiftMode === 'NIGHT' ? '🌙 Ca Đêm' : '☀️ Ca Ngày'})
-                  </strong>
-                  <span className="zen-muted-text" style={{ fontSize: 12.5 }}>
-                    Bấm thẳng vào khung giờ để lên Công Phá đúng ngọn núi hôm nay:
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  className="zen-btn zen-btn-outline"
-                  style={{ padding: '6px 12px', fontSize: 12.5 }}
-                  onClick={onGoToAISchedule}
-                >
-                  <Bot size={14} />
-                  <span>Mở Bảng Lịch Trình AI &amp; Sửa Lịch</span>
-                </button>
-              </div>
-
-              <div className="today-compass-chips">
-                {todayScheduleDay.slots.map((slot) => {
+            {todayClimbSlots.length > 0 ? (
+              <div className="mhc-compass-pills">
+                {todayClimbSlots.map((slot) => {
                   const isNow = isSlotActiveNow(slot, nowTick);
-                  const canJump = slot.kind === 'CLIMB' && Boolean(slot.goalId);
+                  const canJump = Boolean(slot.goalId);
                   return (
                     <button
                       key={slot.id}
                       type="button"
                       disabled={!canJump}
-                      className={`today-compass-slot-pill kind-${slot.kind.toLowerCase()} ${
-                        isNow ? 'is-now' : ''
-                      }`}
-                      onClick={() => {
-                        if (canJump && slot.goalId) onSelectGoal(slot.goalId);
-                      }}
+                      className={`mhc-compass-chip ${isNow ? 'is-now' : ''}`}
+                      onClick={() => slot.goalId && onSelectGoal(slot.goalId)}
+                      title={`Bấm để vào ${slot.title} (${slot.startTime}–${slot.endTime})`}
                     >
-                      <span className="tcs-time">
+                      <span className="mhc-compass-time">
                         {slot.startTime}–{slot.endTime}
                       </span>
-                      <span className="tcs-title">{slot.title}</span>
-                      {isNow && <span className="tcs-now">ĐANG ĐẾN GIỜ</span>}
+                      <span className="mhc-compass-name">{slot.title}</span>
+                      {isNow && <span className="mhc-compass-now">ĐANG GIỜ</span>}
                     </button>
                   );
                 })}
               </div>
-            </>
-          ) : (
-            <div className="today-compass-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <Bot size={20} color="#7DBFA8" />
-                <div>
-                  <strong style={{ fontSize: 15, color: '#F6F4EE' }}>
-                    Bạn đang có {peakGoals.length} Đỉnh Núi — Tránh tập trung lệch 1 núi mà bỏ quên núi khác!
-                  </strong>
-                  <p className="zen-muted-text" style={{ fontSize: 12.5, marginTop: 2 }}>
-                    Hãy để AI đọc các Đỉnh Núi hiện có và sắp xếp sẵn lịch Ca Ngày (20h–24h) hoặc Ca Đêm (tự khóa 1h chuẩn bị đi làm) cho cả 7 ngày trong tuần.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="zen-btn zen-btn-seal"
-                style={{ fontSize: 13 }}
-                onClick={onGoToAISchedule}
-              >
-                <Bot size={15} />
-                <span>🤖 Tạo Lịch Trình AI Ngay</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+            ) : (
+              <span className="mhc-compass-empty">
+                Chưa có khung giờ leo núi AI hôm nay — bấm nút bên phải để AI tự xếp lịch tuần.
+              </span>
+            )}
 
-      {peakGoals.length === 0 ? (
-        <div className="zen-card" style={{ textAlign: 'center', padding: '48px 28px' }}>
-          <Mountain size={52} color="#A8D8C6" style={{ margin: '0 auto 14px' }} />
-          <h3 style={{ fontSize: 22, marginBottom: 8 }}>
-            Hệ Thống Đã Sẵn Sàng — Chưa Có Ngọn Núi Nào Được Dựng
-          </h3>
-          <p className="zen-muted-text" style={{ maxWidth: 640, margin: '0 auto 22px', fontSize: 14.5 }}>
-            Toàn bộ dữ liệu thử nghiệm đã được làm sạch để bạn bắt đầu hành trình thực sự của riêng
-            mình. Hãy bấm nút bên dưới để dựng <strong>Ngọn Núi Đầu Tiên</strong> (mục tiêu lớn
-            bạn quyết tâm chinh phục), sau đó click vào ngọn núi đó để lên danh sách Công Phá (Todo +
-            Pomodoro) mỗi ngày!
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="zen-btn zen-btn-seal btn-large-ceremony"
-              onClick={onOpenCreateGoalModal}
+              className="zen-btn zen-btn-ghost"
+              style={{ padding: '5px 10px', fontSize: 12, marginLeft: 'auto', whiteSpace: 'nowrap' }}
+              onClick={onGoToAISchedule}
             >
-              <Plus size={18} />
-              <span>+ Dựng Ngọn Núi Đầu Tiên Của Bạn</span>
-            </button>
-            <button type="button" className="zen-btn zen-btn-outline" onClick={onGoToRituals}>
-              <Flame size={16} />
-              <span>Thiết Lập Nghi Thức (Thói Quen Đầu Ngày/Buổi)</span>
+              <Bot size={13} /> Lịch AI →
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="mountains-hub-grid">
-          {peakGoals.map((goal, idx) => {
-            const stats = getMountainStats(goal.id);
-            const daysClimbing = Math.max(
-              1,
-              Math.ceil((nowTick - (goal.createdAt || nowTick)) / 86400000)
-            );
-            const todaySlotTimes = todayClimbSlotsByGoal.get(goal.id) || [];
+        )}
 
-            return (
-              <div
-                key={goal.id}
-                className={`zen-card mountain-hub-card ${
-                  goal.isCompleted ? 'mountain-conquered' : ''
-                } ${todaySlotTimes.length > 0 ? 'scheduled-today-card' : ''}`}
-                onClick={() => onSelectGoal(goal.id)}
-              >
-                <div className="mountain-card-header">
-                  <div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span className="zen-tag-red">NGỌN NÚI #{idx + 1}</span>
-                      {!goal.isCompleted && stats.pendingCount > 0 && (
-                        <span className="urgent-inline-badge is-red">
-                          <span className="urgent-ping-dot is-red" />
-                          Còn {stats.pendingCount} việc chờ
-                        </span>
-                      )}
-                      {todaySlotTimes.length > 0 && (
-                        <span className="today-schedule-badge">
-                          🎯 LỊCH HÔM NAY: {todaySlotTimes.join(', ')}
-                        </span>
-                      )}
-                      {goal.category && <span className="time-window-pill">{goal.category}</span>}
-                      <span className="pomo-pill">
-                        Đã leo {daysClimbing} ngày
-                        {goal.targetEndTime ? (
-                          <>
-                            {' '}
-                            &bull; Hạn: {new Date(goal.targetEndTime).toLocaleDateString('vi-VN')} (còn{' '}
-                            {Math.max(0, Math.ceil((goal.targetEndTime - nowTick) / 86400000))} ngày)
-                          </>
-                        ) : (
-                          <> &bull; Dài hạn (không cố định ngày)</>
-                        )}
-                      </span>
-                    </div>
-                    <h3 className="mountain-card-title">⛰️ {goal.title}</h3>
-                  </div>
+        {/* EMPTY STATE */}
+        {peakGoals.length === 0 ? (
+          <div className="zen-card" style={{ textAlign: 'center', padding: '48px 28px' }}>
+            <Mountain size={50} color="#A8D8C6" style={{ margin: '0 auto 14px' }} />
+            <h3 style={{ fontSize: 21, marginBottom: 8 }}>
+              Chưa Có Đỉnh Núi Nào Được Dựng
+            </h3>
+            <p className="zen-muted-text" style={{ maxWidth: 560, margin: '0 auto 22px', fontSize: 14 }}>
+              Hãy dựng <strong>Ngọn Núi Đầu Tiên</strong> — mục tiêu lớn bạn quyết tâm chinh phục,
+              sau đó bấm vào từng núi để lập Công Phá, chạy Pomodoro và lưu bằng chứng.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <button type="button" className="zen-btn zen-btn-seal" onClick={onOpenCreateGoalModal}>
+                <Plus size={17} /> Dựng Ngọn Núi Đầu Tiên
+              </button>
+              <button type="button" className="zen-btn zen-btn-outline" onClick={onGoToRituals}>
+                <Flame size={15} /> Thiết Lập Nghi Thức
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* SMART FILTER, SEARCH & LAYOUT SWITCHER BAR */}
+            <div className="mhc-toolbar">
+              <div className="mhc-search-wrap">
+                <Search size={14} className="mhc-search-icon" />
+                <input
+                  type="text"
+                  className="zen-input mhc-search-input"
+                  placeholder="Tìm nhanh đỉnh núi (VD: HSK6, guitar, body, sách)..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
 
-                  {goal.isCompleted ? (
-                    <WoodblockSealSvg
-                      topText="ĐỈNH NÚI"
-                      middleText="100%"
-                      bottomText="ĐÃ CHINH PHỤC"
-                      size={68}
-                    />
-                  ) : (
-                    <div className="mountain-pct-circle">
-                      <strong>{goal.progressPct}%</strong>
-                      <small>Tiến độ</small>
-                    </div>
-                  )}
-                </div>
-
-                <p className="zen-muted-text" style={{ fontSize: 13.5 }}>
-                  {goal.description}
-                </p>
-
-                {goal.futureSelfVow && (
-                  <div className="mountain-vow-box">
-                    <span>Lời thề với tương lai:</span> “{goal.futureSelfVow}”
-                  </div>
+              <div className="mhc-filter-pills">
+                <button
+                  type="button"
+                  className={`hfb-chip ${quickFilter === 'ALL' ? 'is-active' : ''}`}
+                  onClick={() => setQuickFilter('ALL')}
+                >
+                  Tất cả ({peakGoals.length})
+                </button>
+                {counts.scheduledToday > 0 && (
+                  <button
+                    type="button"
+                    className={`hfb-chip ${quickFilter === 'TODAY_SCHEDULE' ? 'is-active' : ''}`}
+                    onClick={() => setQuickFilter('TODAY_SCHEDULE')}
+                  >
+                    🎯 Lịch hôm nay ({counts.scheduledToday})
+                  </button>
+                )}
+                {counts.hasPending > 0 && (
+                  <button
+                    type="button"
+                    className={`hfb-chip ${quickFilter === 'HAS_PENDING' ? 'is-active' : ''}`}
+                    onClick={() => setQuickFilter('HAS_PENDING')}
+                  >
+                    ⏳ Có việc chờ ({counts.hasPending})
+                  </button>
+                )}
+                {counts.completed > 0 && (
+                  <button
+                    type="button"
+                    className={`hfb-chip ${quickFilter === 'COMPLETED' ? 'is-active' : ''}`}
+                    onClick={() => setQuickFilter('COMPLETED')}
+                  >
+                    🏆 Đã chinh phục ({counts.completed})
+                  </button>
                 )}
 
-                {/* Progress Bar & Checklist Preview */}
-                <div className="peak-metric-box">
-                  <div className="peak-metric-row">
-                    <span>
-                      Checklist Mục Tiêu:{' '}
-                      <strong>
-                        {goal.milestones && goal.milestones.length > 0
-                          ? `${goal.milestones.filter((m) => m.isCompleted).length}/${
-                              goal.milestones.length
-                            } mục`
-                          : 'Chưa thêm mục'}
-                      </strong>
-                    </span>
-                    <strong style={{ color: '#A8D8C6' }}>{goal.progressPct}% / 100%</strong>
-                  </div>
-                  <div className="zen-progress-track">
-                    <div className="zen-progress-fill" style={{ width: `${goal.progressPct}%` }} />
-                  </div>
-
-                  {goal.milestones && goal.milestones.length > 0 && (
-                    <div className="mountain-milestones-preview">
-                      {goal.milestones.map((m) => (
-                        <div
-                          key={m.id}
-                          className={`ms-preview-item ${m.isCompleted ? 'done' : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleChecklistItem(goal.id, m.id);
-                          }}
-                          title="Bấm để đánh dấu hoàn thành mục này"
-                        >
-                          {m.isCompleted ? (
-                            <CheckCircle2 size={14} color="#66bb6a" />
-                          ) : (
-                            <Square size={14} color="#B8B4A9" />
-                          )}
-                          <span>{m.title}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Accumulated Effort Metrics */}
-                <div className="mountain-stats-strip">
-                  <div className="m-stat-pill">
-                    <Swords size={14} color="#A8D8C6" />
-                    <span>
-                      Công phá: <strong>{stats.completedCount} hoàn thành</strong>
-                      {stats.pendingCount > 0 ? ` (${stats.pendingCount} đang chờ)` : ''}
-                    </span>
-                  </div>
-                  <div className="m-stat-pill">
-                    <Clock size={14} color="#A8D8C6" />
-                    <span>
-                      Pomodoro: <strong>{stats.totalPomoHours} giờ</strong> ({stats.totalPomoMins}p)
-                    </span>
-                  </div>
-                  <div className="m-stat-pill">
-                    <Camera size={14} color="#A8D8C6" />
-                    <span>
-                      Ảnh PoW: <strong>{stats.proofPhotosCount} ảnh</strong>
-                    </span>
-                  </div>
-                  <div className="m-stat-pill">
-                    <FileText size={14} color="#A8D8C6" />
-                    <span>
-                      Tự vấn: <strong>{stats.journalsCount} bài</strong>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Card Footer Actions */}
-                <div className="mountain-card-footer">
-                  <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className="zen-btn zen-btn-ghost"
-                      style={{ padding: '6px 10px', fontSize: 12 }}
-                      onClick={() => onOpenEditGoalModal(goal)}
-                    >
-                      <Edit3 size={13} /> Sửa
-                    </button>
-                    <button
-                      type="button"
-                      className="zen-btn zen-btn-ghost"
-                      style={{ padding: '6px 10px', fontSize: 12, color: '#ff8a80' }}
-                      title="Xóa ngọn núi này (có xác nhận)"
-                      onClick={() => onRequestDeleteGoal(goal, stats.totalStrikes)}
-                    >
-                      <Trash2 size={13} /> Xóa
-                    </button>
-                  </div>
-
-                  <span className="enter-mountain-cta">
-                    <span>
-                      {goal.isCompleted
-                        ? 'Xem Lại Lịch Sử Đỉnh Núi'
-                        : 'Bấm Vào Để Thực Hiện Hôm Nay'}
-                    </span>
-                    <ChevronRight size={17} />
-                  </span>
-                </div>
+                {categories.length > 1 && (
+                  <select
+                    className="zen-input"
+                    style={{ padding: '4px 10px', fontSize: 12, height: 30 }}
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    aria-label="Lọc theo danh mục"
+                  >
+                    <option value="ALL">Mọi danh mục</option>
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
-});
+
+              <div className="mhc-view-switch" role="group" aria-label="Kiểu hiển thị">
+                <button
+                  type="button"
+                  className={`mhc-view-btn ${viewMode === 'GRID' ? 'is-active' : ''}`}
+                  onClick={() => handleChangeViewMode('GRID')}
+                  title="Chế độ Thẻ Gọn (3–4 cột)"
+                >
+                  <LayoutGrid size={14} /> Thẻ gọn
+                </button>
+                <button
+                  type="button"
+                  className={`mhc-view-btn ${viewMode === 'LIST' ? 'is-active' : ''}`}
+                  onClick={() => handleChangeViewMode('LIST')}
+                  title="Chế độ Danh Sách Siêu Gọn (1 dòng/núi)"
+                >
+                  <List size={14} /> Danh sách
+                </button>
+              </div>
+            </div>
+
+            {visibleGoals.length === 0 ? (
+              <div className="empty-state-box" style={{ padding: '32px 20px', textAlign: 'center' }}>
+                Không tìm thấy Đỉnh Núi nào khớp bộ lọc hiện tại.{' '}
+                <button
+                  type="button"
+                  className="ut-mini-chip is-active"
+                  style={{ marginLeft: 8 }}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setQuickFilter('ALL');
+                    setCategoryFilter('ALL');
+                  }}
+                >
+                  Xem tất cả ({peakGoals.length})
+                </button>
+              </div>
+            ) : viewMode === 'GRID' ? (
+              /* ===============================================================
+                 COMPACT LUXURY GRID VIEW (6–9 MOUNTAINS VISIBLE ON ONE SCREEN!)
+                 =============================================================== */
+              <div className="mhc-compact-grid">
+                {visibleGoals.map((item) => {
+                  const {
+                    goal,
+                    index,
+                    stats,
+                    daysClimbing,
+                    todaySlotTimes,
+                    milestonesTotal,
+                    milestonesDone,
+                    icon,
+                  } = item;
+                  const customDesc = !isBoilerplateDesc(goal.description) ? goal.description.trim() : '';
+                  const daysLeft = goal.targetEndTime
+                    ? Math.max(0, Math.ceil((goal.targetEndTime - nowTick) / 86400000))
+                    : null;
+
+                  return (
+                    <div
+                      key={goal.id}
+                      className={`mhc-card ${goal.isCompleted ? 'is-conquered' : ''} ${
+                        todaySlotTimes.length > 0 ? 'is-today-scheduled' : ''
+                      }`}
+                      onClick={() => onSelectGoal(goal.id)}
+                    >
+                      {/* Top Row: Icon + Index/Tags + Precision Progress Ring */}
+                      <div className="mhc-card-top">
+                        <div className="mhc-card-top-left">
+                          <span className="mhc-icon-box">{icon}</span>
+                          <div className="mhc-tags-cluster">
+                            <span className="mhc-idx-tag">#{index}</span>
+                            {goal.category && <span className="mhc-cat-pill">{goal.category}</span>}
+                            {todaySlotTimes.length > 0 && (
+                              <span className="mhc-sched-pill" title={`Lịch hôm nay: ${todaySlotTimes.join(', ')}`}>
+                                🎯 {todaySlotTimes[0]}
+                              </span>
+                            )}
+                            {!goal.isCompleted && stats.pendingCount > 0 && (
+                              <span className="mhc-pending-pill">
+                                <span className="urgent-ping-dot is-red" />
+                                {stats.pendingCount} chờ
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <MiniProgressRing pct={goal.progressPct} isCompleted={goal.isCompleted} />
+                      </div>
+
+                      {/* Title (Clean 2-line max) */}
+                      <h3 className="mhc-card-title" title={goal.title}>
+                        {goal.title}
+                      </h3>
+
+                      {/* Subtle 1-line meta (custom desc OR checklist + days climbing) */}
+                      <div className="mhc-card-sub">
+                        {customDesc ? (
+                          <span className="mhc-card-desc" title={customDesc}>
+                            {customDesc}
+                          </span>
+                        ) : (
+                          <span>
+                            {milestonesTotal > 0 ? (
+                              <>
+                                <CheckCircle2 size={11} style={{ verticalAlign: -1, marginRight: 3, color: '#7dbfa8' }} />
+                                {milestonesDone}/{milestonesTotal} mốc •{' '}
+                              </>
+                            ) : null}
+                            Đã leo {daysClimbing} ngày
+                            {daysLeft !== null && ` • Còn ${daysLeft} ngày`}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Thin Glowing Progress Bar */}
+                      <div className="mhc-bar-track">
+                        <div
+                          className={`mhc-bar-fill ${goal.isCompleted ? 'is-done' : ''}`}
+                          style={{ width: `${Math.max(goal.progressPct > 0 ? 4 : 0, goal.progressPct)}%` }}
+                        />
+                      </div>
+
+                      {/* Clean 1-Line Compact Stats + Hover Actions */}
+                      <div className="mhc-card-footer">
+                        <div className="mhc-micro-stats">
+                          <span title={`Công phá đã hoàn thành: ${stats.completedCount}`}>
+                            <Swords size={12} /> {stats.completedCount}
+                          </span>
+                          <span title={`Tổng Pomodoro: ${stats.totalPomoHours} giờ (${stats.totalPomoMins}p)`}>
+                            <Clock size={12} />{' '}
+                            {stats.totalPomoMins >= 60
+                              ? `${stats.totalPomoHours}h`
+                              : `${stats.totalPomoMins}p`}
+                          </span>
+                          <span title={`Ảnh bằng chứng PoW: ${stats.proofPhotosCount}`}>
+                            <Camera size={12} /> {stats.proofPhotosCount}
+                          </span>
+                          <span title={`Bài Tự Vấn: ${stats.journalsCount}`}>
+                            <FileText size={12} /> {stats.journalsCount}
+                          </span>
+                        </div>
+
+                        <div
+                          className="mhc-card-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="mhc-icon-action"
+                            title="Sửa Đỉnh Núi"
+                            onClick={() => onOpenEditGoalModal(goal)}
+                          >
+                            <Edit3 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="mhc-icon-action is-del"
+                            title="Xóa Đỉnh Núi"
+                            onClick={() => onRequestDeleteGoal(goal, stats.totalStrikes)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                          <span className="mhc-enter-arrow" onClick={() => onSelectGoal(goal.id)}>
+                            <ChevronRight size={15} />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* ===============================================================
+                 ULTRA-COMPACT LIST VIEW (ALL 9–15 MOUNTAINS IN 1 GLANCE!)
+                 =============================================================== */
+              <div className="mhc-list-stack">
+                {visibleGoals.map((item) => {
+                  const {
+                    goal,
+                    index,
+                    stats,
+                    daysClimbing,
+                    todaySlotTimes,
+                    milestonesTotal,
+                    milestonesDone,
+                    icon,
+                  } = item;
+
+                  return (
+                    <div
+                      key={goal.id}
+                      className={`mhc-list-row ${goal.isCompleted ? 'is-conquered' : ''} ${
+                        todaySlotTimes.length > 0 ? 'is-today-scheduled' : ''
+                      }`}
+                      onClick={() => onSelectGoal(goal.id)}
+                    >
+                      <span className="mhc-idx-tag">#{index}</span>
+                      <span className="mhc-icon-box is-sm">{icon}</span>
+
+                      <div className="mhc-list-main">
+                        <div className="mhc-list-title-line">
+                          <strong title={goal.title}>{goal.title}</strong>
+                          {goal.category && <span className="mhc-cat-pill">{goal.category}</span>}
+                          {todaySlotTimes.length > 0 && (
+                            <span className="mhc-sched-pill">🎯 {todaySlotTimes[0]}</span>
+                          )}
+                          {!goal.isCompleted && stats.pendingCount > 0 && (
+                            <span className="mhc-pending-pill">{stats.pendingCount} chờ</span>
+                          )}
+                        </div>
+                        <span className="mhc-list-meta">
+                          Đã leo {daysClimbing} ngày
+                          {milestonesTotal > 0 ? ` • Checklist ${milestonesDone}/${milestonesTotal}` : ''}
+                        </span>
+                      </div>
+
+                      <div className="mhc-list-progress">
+                        <div className="mhc-bar-track" style={{ width: 92 }}>
+                          <div
+                            className={`mhc-bar-fill ${goal.isCompleted ? 'is-done' : ''}`}
+                            style={{ width: `${goal.progressPct}%` }}
+                          />
+                        </div>
+                        <strong style={{ fontSize: 12.5, color: goal.isCompleted ? '#f0c878' : '#8df0a5', minWidth: 34, textAlign: 'right' }}>
+                          {goal.progressPct}%
+                        </strong>
+                      </div>
+
+                      <div className="mhc-micro-stats is-list">
+                        <span title="Công phá xong">
+                          <Swords size={12} /> {stats.completedCount}
+                        </span>
+                        <span title="Giờ Pomodoro">
+                          <Clock size={12} />{' '}
+                          {stats.totalPomoMins >= 60 ? `${stats.totalPomoHours}h` : `${stats.totalPomoMins}p`}
+                        </span>
+                        <span title="Ảnh PoW">
+                          <Camera size={12} /> {stats.proofPhotosCount}
+                        </span>
+                        <span title="Tự vấn">
+                          <FileText size={12} /> {stats.journalsCount}
+                        </span>
+                      </div>
+
+                      <div className="mhc-card-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="mhc-icon-action"
+                          title="Sửa Đỉnh Núi"
+                          onClick={() => onOpenEditGoalModal(goal)}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="mhc-icon-action is-del"
+                          title="Xóa Đỉnh Núi"
+                          onClick={() => onRequestDeleteGoal(goal, stats.totalStrikes)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                        <span className="mhc-enter-arrow" onClick={() => onSelectGoal(goal.id)}>
+                          <ChevronRight size={15} />
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
+);

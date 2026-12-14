@@ -160,6 +160,7 @@ export interface LiveActiveSessionInput {
   activityType: TodoActivityType;
   elapsedMins: number;
   date: string;
+  budgetSubTaskId?: string;
 }
 
 export interface HourlyActivityBucket {

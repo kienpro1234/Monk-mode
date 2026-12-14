@@ -4,6 +4,231 @@
 
 ---
 
+## [v2.20.0] — 2026-12-14 — Ra Mắt Mini-App #7: MindSharp — Luyện Não Khoa Học (Alt + 7)
+### ✨ Thêm mới (Added)
+- **Mini-App #7: 🧠 MindSharp — Luyện Não Khoa Học (`BRAIN`, `Alt + 7`)**:
+  - **Lõi huấn luyện nhận thức thuần khoa học (`src/services/brainGymEngine.ts`, `src/types/models.ts`)**:
+    - Bộ sinh bài tập thủ tục vô hạn (procedural generators — không lặp lại đề cứng) cho **6 bài tập khoa học** nhắm đúng vào tình trạng chậm tính toán, úng não, suy luận chậm & phản xạ kém:
+      1. **⚡ Tính Nhẩm Siêu Tốc (`SPEED_MATH`, Lv.1–10)**: Cộng trừ 2–3 chữ số tách trái-phải, nhân phân phối, chia hết, chuỗi hỗn hợp, tìm ẩn `X`, phần trăm đời thực & chiết khấu; hỗ trợ **2 chế độ** (*Trắc nghiệm `1–4`* hoặc *Gõ số trực tiếp tự chấm tức thì*) kèm **mẹo tính nhẩm cụ thể** cho từng câu sai.
+      2. **🧠 Dual N-Back (`DUAL_N_BACK`, `N=1..5`)**: Chuẩn vàng nghiên cứu Jaeggi (2008, *PNAS*) mở rộng Trí Nhớ Làm Việc (RAM não bộ) & Trí Thông Minh Lỏng — lưới không gian 3×3 kết hợp chữ cái + nốt nhạc marimba riêng biệt qua Web Audio (`A` = Vị trí, `L` = Âm/Chữ), tự động tăng/giảm mức `N`.
+      3. **🎨 Stroop Xung Đột & Ức Chế (`STROOP_SWITCH`, Lv.1–10)**: Luyện kiểm soát xung động & lọc nhiễu bằng xung đột Màu mực – Nghĩa chữ kèm đảo luật đột ngột (`MÀU MỰC` ↔ `NGHĨA CHỮ`).
+      4. **🔀 Phản Xạ Chuyển Ngữ Cảnh (`TASK_SWITCH`, Lv.1–10)**: Giao thức Monsell (2003) chuyển trục tức thì giữa Luật Số (*So với 5 / Chẵn-Lẻ*) và Luật Chữ (*Nguyên âm / Phụ âm*) bằng phím `← / →`, đo trực tiếp chỉ số **Switch Cost (ms)** để rèn tốc độ ứng biến.
+      5. **🧩 Suy Luận Logic & Mẫu Hình (`LOGIC_MATRIX`, Lv.1–10)**: 5 họ bài toán sinh động (dãy số đa tầng, ma trận Raven 3×3, xếp thứ tự ràng buộc, tam đoạn luận chống ngụy biện Modus Tollens, bài toán bẫy tỷ lệ/phần trăm) — hiển thị **giải thích tư duy từng bước** ngay khi làm sai.
+      6. **🎯 Trí Nhớ Không Gian & Đảo Chuỗi (`MEMORY_SPAN`, Lv.1–10)**: Xen kẽ ghi nhớ Ma trận ô sáng Corsi (`3×3` → `5×5`) và **Đảo ngược dãy số** (`4–8` chữ số từ phải sang trái).
+    - **🔥 Khởi Động Não 3 Phút (`DAILY_CIRCUIT`)**: Mạch liên hoàn 3 chặng (`60s Tính Nhẩm → 60s Đổi Ngữ Cảnh → 60s Suy Luận Logic`) có đồng hồ chuyển chặng 3s, tổng kết & ôn nhanh câu sai, thắp chuỗi luyện não hằng ngày.
+    - **Độ khó tự thích nghi (Adaptive Flow Engine)** & **Hồ sơ Radar 5 Trụ Cột** (`Tính Nhẩm`, `Trí Nhớ RAM`, `Ức Chế Nhiễu`, `Suy Luận`, `Ứng Biến`), chỉ số **Brain Index (`0–1000`)**, cấp bậc thần kinh, gợi ý trụ cột yếu nhất & Lịch sử phiên dùng `HistoryFilterBar`.
+    - **🔬 Tab Bí Kíp Tính Nhẩm & Khoa Học Thần Kinh**: 6 thuật toán tính nhẩm tốc độ cao + 4 nguyên lý khoa học chống "úng não" (Brain Fog).
+  - **Đấu trường tập trung tối giản & Giao diện chính (`src/components/brain/BrainDrillArena.tsx`, `src/views/BrainGymView.tsx`, `src/styles/shanshui.css`, `src/utils/soundEngine.ts`)**:
+    - Đấu trường tách biệt không nhiễu, hỗ trợ bàn phím toàn diện (`1–4`, `A/S/D/F`, `A/L`, `←/→`, `Enter`, `Esc`) cùng 4 hiệu ứng âm thanh Web Audio offline (`playBrainHit`, `playBrainMiss`, `playBrainTone`, `playBrainLevelUp`).
+
+### 🔧 Cải tiến (Changed)
+- **Tích hợp toàn diện vào Super App (`src/App.tsx`, `src/components/QuickCommandPalette.tsx`, `src/services/desktopBridge.ts`, `scripts/desktop-server.mjs`)**:
+  - Thêm tab **🧠 Luyện Não** cùng phím tắt toàn cục **`Alt + 7`** (cập nhật nhãn `Alt + 1..7`) và tích hợp các lối tắt `Ctrl + K` nhảy thẳng vào bài 3 phút hoặc từng bài tập não.
+  - **Liên kết trực tiếp với Lên Núi (`MONK`)**: Nút `⏱️ Bật Pomo 15p` và chế độ **Tự động đồng bộ Quỹ** tự nhận diện Đỉnh Núi liên quan (*"Luyện não / trí nhớ / tính toán"*) để cộng thời gian luyện thẳng vào `focusSessionLogs` & Quỹ Thời Gian Hôm Nay.
+  - Bảo vệ lưu trữ `brainHub` (và `fitnessHub`) trong `sanitizeDatabase` (`src/services/desktopBridge.ts`) và bổ sung điểm richness vào `getDbRichnessScore` (`scripts/desktop-server.mjs`).
+
+---
+
+## [v2.19.1] — 2026-12-14 — Rà Soát & Vá Toàn Diện Lỗi Logic Đồng Bộ Todo ↔ Pomodoro ↔ Quỹ Thời Gian & Phân Loại Việc Vặt
+### 🐛 Sửa lỗi (Fixed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Tự động tích hoàn thành Todo khi đạt 100% thời lượng Pomodoro (`src/hooks/useFocusEngine.ts`, `src/App.tsx`, `src/services/desktopBridge.ts`)**:
+  - Bổ sung hàm lõi `computeStrikeAfterFocusMinutes` trong cả 3 luồng chốt phiên (*Chốt hiệp thực tế / Flowtime / Vượt giờ*, *Hết giờ Pomodoro*, *Khôi phục phiên gián đoạn*): ngay khi `completedPomodoroMins >= requiredPomodoroMins` (và không bật bắt buộc ảnh PoW hoặc đã có ảnh), hệ thống tự động đánh dấu `status: 'COMPLETED'` + `completedAt` giúp đồng bộ tức thì giữa **Quỹ Thời Gian Hôm Nay** và **Danh Sách Todo Chi Tiết**.
+  - Bổ sung cơ chế tự chữa an toàn `healCompletedStrikesOnLoad` trong `desktopBridge.ts` để tự động tích hoàn thành các Todo cũ từng bị treo ở trạng thái `IN_PROGRESS` dù đã chạy vượt 100% mục tiêu và `PoW: TẮT`.
+  - Chuyển `handleStartBudgetPomodoro` & `handleStartBudgetSubTaskPomodoro` sang giữ đúng mục tiêu thật (`allocation.targetMins` / `subTask.targetMins`) và truyền thời lượng hiệp vào `overrideDurationMins` của bộ đếm, đồng thời tái dùng Todo trong ngày khi bấm *Cày thêm* / *Chạy thêm* (không sinh bản sao Todo thừa) và tự đồng bộ khi chỉnh `−15p/+15p` trên thẻ quỹ.
+- **Lên Núi (`MONK`, `Alt + 1`) — Chuẩn hóa phân loại 3 nguồn `Việc Vặt / Quỹ Ngày Tự Chọn / Công Phá Đỉnh Núi` (`src/services/unifiedTasksEngine.ts`, `src/views/UnifiedTasksView.tsx`, `src/App.tsx`, `src/services/mountainLaws.ts`, `src/styles/shanshui.css`)**:
+  - Xây dựng bộ phân loại nguồn chuẩn duy nhất `isStrikeSideQuest` & `classifyStrikeSource`: toàn bộ Việc Vặt & Pomodoro con tạo từ Quỹ Ngày (`activityType === 'CHORE'` hoặc có `budgetSubTaskId`) được nhận diện đúng là **`🧹 VIỆC VẶT (KHÔNG PHẠT LUẬT)`**, không còn bị gắn nhầm tag `⛰️ CÔNG PHÁ • Đỉnh Núi`, không rơi mất khỏi Tab **Việc Vặt**, không trừ nhầm lượt sửa/xóa Công Phá và không còn bị Luật 1B xét nhầm.
+  - Các nhiệm vụ tự chọn từ Quỹ Ngày / Ngoài Quỹ (`CUSTOM::...`) hiển thị bằng badge vàng riêng **`⚡ NGOÀI QUỸ • TỰ CHỌN`** / **`🎯 QUỸ NGÀY • TỰ CHỌN`** (bấm vào quay về Bảng Quỹ Hôm Nay thay vì nhảy tới Goal không tồn tại), gom gọn vào 1 nhóm duy nhất — xóa sạch loạt chip ảo `⛰️ Đỉnh Núi • 0/0` ở đầu danh sách và hết lỗi hiện `"Đỉnh Núi đã xóa"` trong Buồng Tập Trung.
+- **Lên Núi (`MONK`, `Alt + 1`) — Sửa công thức quỹ tối khi làm xong sớm ngoài giờ & thống kê giờ Đỉnh Núi (`src/services/mountainBudgetEngine.ts`, `src/components/DailyMountainBudgetPanel.tsx`, `src/App.tsx`)**:
+  - Thêm `officialInWindowReservedMins`: nhiệm vụ quỹ chính đã hoàn thành sớm **trước giờ mở quỹ** không còn trừ oan dung lượng khung quỹ tối (VD: xong 30p trước 19:00 thì quỹ tối 19:00–23:00 vẫn giữ nguyên đủ `4h`).
+  - Cộng thêm các phiên ghi bù độc lập (`focusSessionLogs` không gắn `strikeId`) vào `getMountainStats` để tổng giờ trên từng Đỉnh Núi khớp 100% với Thống Kê Thời Gian Leo Núi.
+
+---
+
+## [v2.19.0] — 2026-12-12 — Nâng Cấp Mô Hình Cơ Thể 3D Kiểu Người Thật (Z-Anatomy 126 Khối Cơ + Vân Thớ Cơ 2048px + Hoạt Họa SkinnedMesh 17 Khớp)
+### ✨ Thêm mới (Added)
+- **Bộ Lõi Giải Phẫu Người Thật 3D (`src/three/RealAnatomy3DEngine.ts`, `public/models/anatomy/male.glb` + `manifest.json` + giấy phép `CC BY-SA 4.0`)**:
+  - Tích hợp offline hoàn toàn mô hình giải phẫu cơ thể nam thật chuẩn y khoa **Z-Anatomy / BodyParts3D** gồm **126 khối cơ tách chi tiết từng bó** (*Ngực trên/giữa/dưới, Delta trước/giữa/sau, Lats/Traps/Lưng dưới, 2 đầu Biceps + Brachialis, 3 đầu Triceps, 34 cơ Cẳng tay, 6 múi + Liên sườn, Cơ Mông lớn/nhỡ, 4 đầu Đùi trước, 4 cơ Đùi sau, Gastrocnemius/Soleus/Gân Achilles*), kèm **bản đồ pháp tuyến vân thớ cơ `2048×2048px`**, gân trắng, đầu/bàn tay/bàn chân thật.
+  - Tự động giải nén & tối ưu lưới bằng `MeshoptDecoder` + `MeshoptSimplifier` (tối ưu xuống ~240K tam giác giữ nguyên vân thớ cơ 2048px để đạt 60 FPS mượt mà và lưu đệm singleton chuyển tab 0ms).
+  - Tự động gắn bộ xương **`THREE.SkinnedMesh` 17 khớp giải phẫu** theo đúng tọa độ khớp thực của mô hình kèm **phân cụm đảo lưới liên thông (Union-Find)** tách biệt tuyệt đối xương/gân tay, chân, đầu và thân — loại bỏ hoàn toàn hiện tượng kéo rách lưới vùng nách/eo khi giơ tay cao.
+  - Nâng cấp ánh sáng phản xạ môi trường studio **`RoomEnvironment` (PMREM)** giúp từng thớ cơ đỏ tự nhiên và lớp gân bóng mịn nổi khối sống động.
+
+### 🔧 Cải tiến (Changed)
+- **Nâng Cấp Bản Đồ 3D, Hoạt Họa 44+ Bài Tập & Server MIME (`src/components/HumanBody3DViewer.tsx`, `src/components/Exercise3DAnimator.tsx`, `src/three/Exercise3DMotions.ts`, `src/App.tsx`, `scripts/desktop-server.mjs`)**:
+  - Rê chuột trên cơ thể 3D hiển thị trực tiếp **tên chính xác từng bó cơ thật** bằng tiếng Việt + thuật ngữ giải phẫu (*VD: Ngực Trên Clavicular Pec, Đầu Dài Tay Sau, Cơ Mông Lớn Gluteus Maximus*).
+  - Chính **mô hình giải phẫu người thật 3D** thực hiện toàn bộ hoạt họa 44+ bài tập (tinh chỉnh biên độ A-pose cho Đẩy Vai, Dang Vai Ngang, Hít Xà, Kéo Xô và tay cầm tạ đòn sau vai cho Squat Xuống Sâu) với hiệu ứng phát sáng tăng dần theo độ co cơ.
+  - Bổ sung MIME types `.glb` / `.gltf` / `.wasm` vào `scripts/desktop-server.mjs` và cập nhật nhãn phím tắt `Alt + 1..6` trên thanh Super App.
+
+---
+
+## [v2.18.0] — 2026-12-12 — Nâng Cấp Toàn Diện Mini-App Thể Hình Lên 3D WebGL & Hoạt Họa 3D Thời Gian Thực Cho 44+ Bài Tập
+### ✨ Thêm mới (Added)
+- **Lõi Đồ Họa 3D WebGL Offline bằng Three.js (`src/three/RiggedHuman3D.ts`, `src/three/Exercise3DMotions.ts`, `package.json`)**:
+  - Xây dựng **mô hình người 3D cơ bắp có khớp xương phân tầng (`pelvis → spine → chest → neck/head → arms → legs`)** với đủ **11 nhóm cơ tách khối riêng biệt**, hỗ trợ raycasting bấm/hover trực tiếp, ánh sáng studio 3 điểm, bệ đèn hologram và hiệu ứng phồng + phát sáng co cơ thời gian thực.
+  - Xây dựng **thư viện hoạt họa 3D & đạo cụ 3D sinh động** cho toàn bộ 37 bài tập tích hợp (cùng cơ chế tự khớp chuyển động cho bài tập cá nhân): *Tạ đòn Olympic, Tạ đơn lục giác, Ghế phẳng / ghế dốc 30° / ghế thẳng / ghế Hip Thrust, Khung xà đơn, Xà kép, Trụ cáp có dây cáp co giãn động, Máy đạp đùi 45°, Máy đá/móc đùi, Bục nhón bắp chân, Thảm tập sàn*.
+- **Mô Hình Cơ Thể 3D Xoay 360° (`src/components/HumanBody3DViewer.tsx`)**:
+  - Hỗ trợ kéo chuột xoay 360°, cuộn zoom, nút góc nhanh (*Trước • Ngang • Sau • Tự xoay 360°*), camera tự động xoay tới góc tối ưu khi chọn bất kỳ nhóm cơ nào và chuyển đổi tức thì giữa **Màu Giải Phẫu 3D** ↔ **Bản Đồ Nhiệt Tuần 3D**.
+- **Phòng Chiếu Hoạt Họa Bài Tập 3D Tương Tác (`src/components/Exercise3DAnimator.tsx`)**:
+  - Hiển thị pha chuyển động & nhịp thở đồng bộ trực tiếp (*🔥 Co cơ / ✨ Siết đỉnh / ⬇️ Hạ chậm / 🎯 Giãn sâu*), làm nổi bật cơ chính (phát sáng theo biên độ co cơ) và cơ phụ, điều khiển **Phát/Tạm dừng**, chỉnh tốc độ **`0.5× / 1× / 1.5×`** và kéo xoay camera 360° soi form từ mọi hướng.
+
+### 🔧 Cải tiến (Changed)
+- **Nâng Cấp 3D Xuyên Suốt Toàn Bộ 5 Không Gian Body Forge (`src/views/FitnessHubView.tsx`, `src/components/FitnessModals.tsx`, `src/styles/shanshui.css`)**:
+  - **Bản Đồ & Insight 11 Cơ**: Mặc định dùng mô hình 3D xoay 360° (kèm nút chuyển nhanh `🧊 3D | 🗺️ 2D`), bổ sung **Phòng chiếu Hoạt họa 3D bài tập mẫu** ngay trong cột Insight từng nhóm cơ.
+  - **Thư Viện Bài Tập & Modal Chi Tiết**: Nhúng thẳng trình chiếu Hoạt họa 3D tương tác ở đầu mọi cửa sổ chi tiết bài tập (`ExerciseDetailModal`) và thêm nút **`🧊 Chiếu 3D`** ngay đầu trang Thư viện.
+  - **Phòng Tập Trực Tiếp**: Thêm nút **`🧊 Hoạt họa 3D`** trên từng thẻ bài tập đang tập để xem mẫu chuyển động 3D trực tiếp ngay phía trên bảng ghi hiệp.
+  - **Tiến Độ & Xếp Hạng RPG**: Nhúng **Hologram Cơ Thể Bản Đồ Nhiệt 3D tự xoay** ngay cạnh huy hiệu Level/XP.
+
+---
+
+## [v2.17.0] — 2026-12-11 — Ra Mắt Mini-App #6: Body Forge — Thể Hình & Giải Phẫu 11 Nhóm Cơ (`FITNESS`, `Alt + 6`)
+### ✨ Thêm mới (Added)
+- **Mini-App #6: Body Forge — Thể Hình 11 Nhóm Cơ (`FITNESS`, `Alt + 6`)**:
+  - **Bản Đồ Cơ Thể SVG Tương Tác 2 Mặt (`src/components/MuscleBodyMapSvg.tsx`)**: Hiển thị đồng thời Mặt Trước & Mặt Sau với toàn bộ 11 nhóm cơ (*Vai, Ngực, Lưng, Tay Trước, Tay Sau, Cẳng Tay, Bụng/Core, Cơ Mông 👑 lớn nhất cơ thể, Đùi Trước, Đùi Sau, Bắp Chân*), hỗ trợ bấm/hover trực tiếp và chuyển đổi giữa **Chế độ Giải Phẫu** và **Bản Đồ Nhiệt Hiệp Tuần (`7 / 30 / 90 ngày`)** phát hiện ngay nhóm cơ `0 hiệp`.
+  - **Kho Kiến Thức Giải Phẫu & 44 Bài Tập Chuẩn (`src/data/fitnessData.ts`, `src/services/fitnessEngine.ts`)**: Cung cấp đầy đủ Insight cơ sinh học cho từng nhóm cơ (cấu tạo chi tiết từng bó cơ/hướng thớ, vai trò thẩm mỹ, lỗi sai kinh điển & cảnh báo chấn thương như lệch Đùi Trước/Đùi Sau, Mông yếu/Lưng dưới, Tay Sau = 2/3 bắp tay, Đầu Dài Tay Sau qua đầu, Bắp chân 2 góc gối 3+ buổi/tuần...) cùng 44 bài tập (đủ cả Gym & Tại Nhà) có hướng dẫn Form Cues, hít thở & lỗi sai.
+  - **Giao Diện 5 Không Gian & Hệ Thống Cửa Sổ `ZenModal` (`src/views/FitnessHubView.tsx`, `src/components/FitnessModals.tsx`, `src/styles/shanshui.css`)**:
+    1. *🧬 Bản Đồ & Insight 11 Cơ*
+    2. *🏋️ Thư Viện 44+ Bài Tập* (lọc đa chiều, tìm nhanh `/`, thêm bài tập cá nhân)
+    3. *🔥 Phòng Tập & Ghi Hiệp Trực Tiếp* (10 giáo án mẫu PPL / Upper-Lower / Home / Full Body, nút **🚑 Cứu Trợ Nhóm Cơ Bỏ Quên**, ghi hiệp `tạ × reps`, `✓ Hoàn thành tất cả`, đồng hồ đếm ngược nghỉ giữa hiệp có chuông)
+    4. *📋 Kiểm Toán 11 Nhóm Cơ & Lịch Tuần* (Clipboard 11 nhóm cơ + Chẩn đoán mất cân bằng tự động + 4 mẫu lịch chia buổi tuần)
+    5. *🏆 Tiến Độ, Xếp Hạng RPG, Kỷ Lục PR & Nhật Ký* (Level/XP đến hạng Obsidian, bảng PR & 1RM Epley, theo dõi Cân nặng/% Mỡ/Vòng eo lộ 6 múi, sao lưu/nhập JSON).
+
+### 🔧 Cải tiến (Changed)
+- **Tích Hợp Xuyên Super App (`src/App.tsx`, `src/components/QuickCommandPalette.tsx`, `src/types/models.ts`, `src/services/defaultData.ts`, `scripts/desktop-server.mjs`)**:
+  - Thêm tab **`💪 Thể Hình 11 Cơ`** kèm phím tắt toàn cục **`Alt + 6`**, tìm nhanh toàn bộ 11 nhóm cơ trực tiếp trong `Ctrl + K`, nút `⏱️ Tập Pomo` liên kết Lên Núi, tự động đồng bộ phút tập hoàn thành vào **Quỹ Thời Gian 24h (`HEALTH_REST`)**, và bổ sung chấm điểm `fitnessHub` trong `getDbRichnessScore` để bảo vệ dữ liệu tập luyện ở server nền.
+
+---
+
+## [v2.16.1] — 2026-12-10 — Sửa Lỗi Co Dẹt & Đè Chồng Thẻ Trong Hộp Thoại Cảnh Báo Vi Phạm Luật Núi
+### 🐛 Sửa lỗi (Fixed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Sửa triệt để lỗi đè chồng & tràn khung ở Modal Sổ Án Vi Phạm (`src/styles/shanshui.css`, `src/views/AppModals.tsx`, `src/components/ViolationLedgerList.tsx`)**:
+  - Thêm `flex: 0 0 auto` cho `.vio-consolidated-card` và `.violations-log-list > *` để khắc phục hoàn toàn lỗi CSS Flexbox co dẹt các thẻ vi phạm có `overflow: hidden` khi danh sách có nhiều bản ghi.
+  - Giới hạn chiều cao khung modal `.violation-modal-crimson` & `.violation-modal-clean` (`max-height: min(880px, calc(100vh - 36px))`) kèm thanh tiêu đề cố định và vùng cuộn duy nhất `.violation-modal-body` giúp modal không bị tràn khỏi màn hình và không tạo thanh cuộn lồng nhau.
+  - Bổ sung `.zmod-body > * { flex-shrink: 0; }` phòng ngừa lỗi co thẻ trên toàn bộ hệ thống cửa sổ `ZenModal`, đồng thời cập nhật lại ghi chú phạm vi Luật Núi trong modal cho khớp chuẩn mới (`Quỹ ngày, Công Phá, Nghi Thức...`).
+
+---
+
+## [v2.16.0] — 2026-12-09 — Sửa Thời Gian Ngủ Trực Tiếp Ngay Tại Quỹ Thời Gian Hôm Nay & Đồng Bộ 2 Chiều Sang Lịch Trình AI
+### ✨ Thêm mới (Added)
+- **Lên Núi (`MONK`, `Alt + 1`) — Chỉnh Giờ Ngủ Ngay Tại Bảng Quỹ Thời Gian (`src/components/DailyMountainBudgetPanel.tsx`, `src/styles/shanshui.css`)**:
+  - Hiển thị nút pill **`🌙 Ngủ XX:XX → XX:XX (Xh Yp) ✎`** ngay cạnh dòng khung giờ `Khung 19:00 → 23:00` và nâng cấp nút **`Khung & Ngủ`**.
+  - Nâng cấp cửa sổ **Sửa Khung Quỹ & Giờ Ngủ (`ZenModal`)** cho phép chỉnh đồng thời **Giờ về nhà**, **Giờ đi ngủ** (có chip chọn nhanh `22:00 / 22:30 / 23:00 / 23:30 / 00:00 / 00:30`), **Giờ thức dậy** và **chọn nhanh số tiếng ngủ (`6h / 6h30p / 7h / 7h30p / 8h`)** với 2 tùy chọn lưu rõ ràng: **`✓ Lưu & Đồng bộ Lịch AI`** hoặc **`Chỉ đổi hôm nay`**.
+
+### 🔧 Cải tiến (Changed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Đồng Bộ 2 Chiều Giờ Ngủ Giữa Quỹ Hôm Nay, Quỹ 24h & Lịch Trình AI (`src/App.tsx`, `src/views/UnifiedTasksView.tsx`, `src/services/mountainBudgetEngine.ts`, `src/services/aiSchedulePlanner.ts`)**:
+  - Thêm `resolveSleepWindowForDate` và `computeSleepDurationMins` trong `mountainBudgetEngine.ts` để tự đọc giờ ngủ theo thứ tự ưu tiên (*Ghi đè hôm nay → Khung Ngủ Lịch AI → Cấu hình mặc định*) và tự dùng làm giờ chốt quỹ mặc định cho ngày mới.
+  - Nâng cấp `handleSaveSleep` trong `src/App.tsx` và `syncPlanSleepSlots` trong `src/services/aiSchedulePlanner.ts`: khi sửa giờ ngủ ở **Bảng Quỹ Hôm Nay** hay **Modal Giờ Ngủ toàn cục**, hệ thống tự đồng bộ cả `dailyMountainBudgets[todayStr].bedTime`, `lastMountainBudgetTemplate.bedTime`, `dailySleepLogs`, `timeAuditConfig.sleepHoursPerDay`, toàn bộ khung `SLEEP` 7 ngày và `dayShiftClimbEnd` / `nightWakeUpTime` trên Lịch Trình AI mà không cần mở tab Lịch Trình AI.
+
+---
+
+## [v2.15.0] — 2026-12-09 — Cơ Chế Thời Gian Tranh Thủ Ngoài Quỹ Chính Thức (Badge ⚡ Ngoài Quỹ & Thống Kê Giờ Tận Dụng Thêm)
+### ✨ Thêm mới (Added)
+- **Lên Núi (`MONK`, `Alt + 1`) — Cơ Chế & Engine Thời Gian Tranh Thủ Ngoài Quỹ (`src/types/models.ts`, `src/services/mountainBudgetEngine.ts`, `src/services/mountainLaws.ts`)**:
+  - Bổ sung cờ `isBonusOffWindow?: boolean` cho `DailyMountainBudgetAllocation` và bộ tách giờ tự động theo mốc thời gian thực (`computeLogOffWindowMins`, `resolveOfficialWindowForDate`): tự động nhận diện cả nhiệm vụ gắn nhãn tường minh lẫn các phiên tập trung làm trước giờ mở quỹ hoặc sau giờ chốt quỹ (VD: học 06:00–07:00 sáng khi quỹ chính là 19:00–23:00 tối).
+  - **Bảo toàn 100% quỹ chính & miễn phạt Luật 1 (`≥ 50%`)**: các việc tranh thủ ngoài quỹ tuyệt đối không trừ vào dung lượng khung quỹ chính (quỹ 4h tối vẫn còn nguyên 4h), không bị cắt bởi bộ tự co gọn, không ghi đè mẫu quỹ `lastMountainBudgetTemplate`, và được miễn trừ vi phạm Luật 1 kể cả trong trình xét luật chạy nền `scripts/lawEngine.mjs`.
+  - Hỗ trợ cùng một Đỉnh Núi xuất hiện song song ở cả chế độ **⚡ Tranh thủ ngoài quỹ** (buổi sáng) và **🎯 Quỹ chính** (buổi tối) mà không bị cộng trùng phiên giữa 2 thẻ.
+  - Bổ sung hàm tổng hợp đa khung thời gian `computeBonusOffWindowStats` (`Hôm nay / 7 ngày / 30 ngày / Toàn bộ`) tính tổng giờ tận dụng thêm, số phiên, số ngày, ngày kỷ lục và top hoạt động hay tranh thủ ngoài quỹ nhất (kể cả ngày không lập quỹ chính).
+
+### 🔧 Cải tiến (Changed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Giao Diện Badge `⚡ Tranh Thủ Ngoài Quỹ` & Cửa Sổ Thêm Việc 2 Chế Độ (`src/components/DailyMountainBudgetPanel.tsx`, `src/App.tsx`, `src/styles/shanshui.css`)**:
+  - Hiển thị nút pill phát sáng **`⚡ Ngoài quỹ: +Xh Yp`** ngay trên thanh tiêu đề bảng quỹ và gắn badge **`⚡ Tranh thủ ngoài quỹ • Không trừ quỹ chính`** cùng viền vàng hổ phách tinh tế trên thẻ nhiệm vụ ngoài quỹ (và tag **`⚡ +Xp tranh thủ ngoài quỹ`** trên nhiệm vụ quỹ chính nếu có phần làm sớm).
+  - Bổ sung bộ chuyển đổi **2 chế độ ngay đầu Modal Thêm Nhiệm Vụ** (`⚡ Tranh thủ ngoài quỹ` tự động chọn sẵn khi chưa tới giờ mở quỹ hoặc đã qua giờ chốt quỹ vs `🎯 Quỹ chính`).
+- **Lên Núi (`MONK`, `Alt + 1`) — Biểu Đồ & Thống Kê Thời Gian Ngoài Quỹ (`src/components/MountainTimeStatsPanel.tsx`, `src/styles/shanshui.css`)**:
+  - Nâng cấp lưới KPI lên 6 thẻ với thẻ nổi bật **`⚡ Tranh thủ ngoài quỹ`**, bổ sung đoạn cột màu vàng hổ phách **`.mts-seg-bonus`** trên biểu đồ cột chồng 7/14 ngày (hiện cột ngay cả những ngày không lập quỹ chính nhưng có học sớm ngoài giờ).
+  - Thêm bảng tổng hợp nhanh **Hôm nay / 7 ngày / 30 ngày / Toàn thời gian** + danh sách top việc hay tranh thủ ngoài quỹ + lời khen của Trợ Lý Kỷ Luật + hiển thị chi tiết giờ ngoài quỹ trong Nhật Ký Từng Ngày và Modal Soi Chi Tiết Ngày.
+
+---
+
+## [v2.14.0] — 2026-12-08 — Tái Thiết Kế Màn Hình Các Đỉnh Núi Gọn Đẹp & Bộ Lọc Lịch Sử Thông Minh Toàn Hệ Thống
+### ✨ Thêm mới (Added)
+- **Bộ Lọc Lịch Sử Chuẩn Hóa Toàn Hệ Thống (`src/components/HistoryFilterBar.tsx`, `src/styles/shanshui.css`)**:
+  - Cung cấp bộ lọc thời gian thông minh mặc định **`7 ngày gần nhất`** (`Hôm nay | 3 ngày | 7 ngày | 30 ngày | 90 ngày | Tất cả | 📅 Khoảng ngày tùy chọn`), ô tìm kiếm từ khóa, gom nhóm theo từng ngày kèm tổng số việc & tổng phút (`groupItemsByDate`), và nút phân trang **`Xem thêm`** (`HistoryLoadMoreBar`) giúp loại bỏ hoàn toàn tình trạng danh sách lịch sử kéo dài bất tận.
+
+### 🔧 Cải tiến (Changed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Tái Thiết Kế Toàn Diện Màn Hình Các Đỉnh Núi (`src/views/GoalsHubView.tsx`, `src/styles/shanshui.css`)**:
+  - Loại bỏ toàn bộ chữ mẫu lặp lại và các khối vuông cao cồng kềnh (~410px → ~165px, gọn hơn **2.5 lần**), hiển thị mượt **6–9 Đỉnh Núi ngay trên 1 màn hình** với **vòng tròn tiến độ SVG 38px tinh xảo**, thanh tiến độ mảnh, chỉ số 1 dòng gọn gàng và nút Sửa/Xóa tinh tế.
+  - Bổ sung **2 chế độ xem lưu bền vững (`⊞ Thẻ gọn` / `☰ Danh sách siêu gọn 1 dòng/núi`)**, ô tìm kiếm nhanh Đỉnh Núi, và chip lọc (*Tất cả / 🎯 Lịch hôm nay / ⏳ Có việc chờ / 🏆 Đã chinh phục / Danh mục*).
+  - Rút gọn thanh **Lịch Trình Leo Núi Hôm Nay** từ 3 dòng xuống **1 dòng duy nhất** chỉ hiển thị các khung giờ leo núi thực tế (ẩn các khối Ngủ/Chuẩn bị/Nghỉ gây rối).
+- **Lên Núi (`MONK`, `Alt + 1`) — Tích Hợp Bộ Lọc Lịch Sử Thông Minh Trên Toàn Bộ Các Màn Hình Lịch Sử Dài**:
+  - **Lịch Sử Việc Vặt (`src/views/SideQuestsView.tsx`)**: mặc định lọc `7 ngày gần nhất`, hỗ trợ lọc trạng thái (*Đã xong / Chưa xong*), loại hoạt động, tìm kiếm, gom nhóm từng ngày kèm tổng thời lượng và phân trang `Xem thêm`.
+  - **Todo Chi Tiết (`src/views/UnifiedTasksView.tsx`)**: tự động kích hoạt `HistoryFilterBar` (mặc định `7 ngày`) + phân trang khi xem *Toàn bộ lịch sử*.
+  - **Lịch Sử Đỉnh Núi & Tự Vấn (`src/views/GoalInnerView.tsx`)**: thêm lọc ngày + tìm kiếm + `Xem thêm` cho *Lịch sử Công Phá*, *Dòng thời gian Ảnh PoW*, và *Nhật trình Tự Vấn*.
+  - **Sổ Án Vi Phạm (`src/components/ViolationLedgerList.tsx`)**: thêm bộ lọc khoảng ngày + lọc theo nguyên nhân gốc + phân trang khi có nhiều bản ghi.
+
+---
+
+## [v2.13.0] — 2026-12-08 — Đại Phẫu UI/UX Toàn Hệ Thống: Chuẩn Hóa Cửa Sổ Modal Tập Trung (ZenModal), Tách Gọn Màn Hình & Loại Bỏ Hoàn Toàn Form/Drawer Bung Xen Lẫn
+### ✨ Thêm mới (Added)
+- **Hệ Thống Cửa Sổ Tập Trung `ZenModal` (`src/components/ZenModal.tsx`, `src/styles/shanshui.css`)**:
+  - Render độc lập qua `ReactDOM.createPortal(..., document.body)` với nền mờ backdrop blur, hiệu ứng mở mượt, phím tắt `Esc` / click ra ngoài để đóng và 3 kích cỡ (`sm | md | lg`).
+
+### 🔧 Cải tiến (Changed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Tái thiết kế gọn thoáng toàn bộ 5 màn hình lõi**:
+  - **Bảng Quỹ Thời Gian (`src/components/DailyMountainBudgetPanel.tsx`)**: Bỏ hoàn toàn drawer bung giữa trang và mảng chip Đỉnh Núi dài dán dưới bảng. Bảng chính giờ chỉ còn các thẻ nhiệm vụ tối giản + 1 thẻ nét đứt **`+ Thêm nhiệm vụ mới`** + thanh micro-footer 1 dòng gọn sạch. Bấm vào **Việc vặt**, **+ Thêm nhiệm vụ** (có ô tìm kiếm Đỉnh Núi gọn 2 cột + thêm nhiều mục liên tục) hay **🕒 Khung giờ** đều mở ra **cửa sổ `ZenModal` riêng biệt**.
+  - **Bảng Tập Trung (`src/views/UnifiedTasksView.tsx`)**: Tách rõ thành **2 tab riêng biệt** (*🎯 Quỹ Thời Gian & Nhiệm Vụ Hôm Nay* vs *⚔️ Danh Sách Todo Chi Tiết*) thay vì dồn cả 2 hệ thống cùng lúc trên 1 trang; chuyển form thêm Todo chi tiết sang `ZenModal`.
+  - **Thống Kê Leo Núi (`src/components/MountainTimeStatsPanel.tsx`)**: Chia gọn thành **3 phân khu sạch sẽ** (*📊 Biểu Đồ Lãng Phí & Tự Vấn* • *📋 Nhật Ký Chi Tiết Từng Ngày* • *⛰️ Xếp Hạng Thời Gian Leo Núi*) bỏ cuộn dài bất tận; bấm vào bất kỳ cột ngày nào trên biểu đồ sẽ mở cửa sổ `ZenModal` soi chi tiết ngày đó.
+  - **Việc Vặt (`src/views/SideQuestsView.tsx`), Nghi Thức (`src/views/RitualsView.tsx`) & Quỹ Thời Gian 24h (`src/views/TimeAuditView.tsx`)**: Chuyển toàn bộ form thêm/sửa Việc Vặt, tạo nhóm Nghi Thức mới và nhập/sửa thủ công giờ đi làm/ngủ từ dạng bung inline sang cửa sổ `ZenModal` tập trung.
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — Lịch Vạn Niên (`src/components/tools/LunarDateTool.tsx`)**:
+  - Chuyển form **`🎯 Thêm ngày vào Đếm ngược`** từ dạng bung inline (làm tụt lưới lịch tháng) sang cửa sổ `ZenModal` gọn sạch.
+
+---
+
+## [v2.12.1] — 2026-12-08 — Thêm Thẳng Nhiệm Vụ Trực Tiếp Trên Bảng Quỹ Thời Gian (Bỏ Thủ Tục Chỉnh Phân Bổ / Chốt Quỹ)
+### 🔧 Cải tiến (Changed)
+- **Lên Núi (`MONK`, `Alt + 1`) — Loại bỏ quy trình rườm rà "Chỉnh phân bổ → Thêm mục → Chốt Quỹ / Đóng chỉnh sửa"** (`src/components/DailyMountainBudgetPanel.tsx`, `src/styles/shanshui.css`):
+  - Giữ bảng nhiệm vụ hôm nay **luôn mở sẵn** và bổ sung thanh **`➕ Thêm thẳng nhiệm vụ mới vào hôm nay`** ngay bên dưới các thẻ nhiệm vụ đang chạy.
+  - Hỗ trợ **bấm 1 chạm các chip Đỉnh Núi / `🧹 Việc vặt & Sinh hoạt`** hoặc gõ tên nhiệm vụ tùy chọn, chọn thời lượng (`15p / 30p / 45p / 1h / 1h30p / 2h / Vừa khít quỹ`) rồi bấm **`+ Thêm ngay`** hoặc **`▶ Thêm & Làm luôn`** — thêm bao nhiêu mục trong ngày cũng được, vào chạy Pomodoro ngay lập tức (vẫn giữ nguyên bộ chặn vượt quỹ thời gian thực còn lại).
+  - Thêm nút **`−15p` / `+15p`** (và nút **`×`** khi chưa chạy phút nào) ngay trên từng thẻ nhiệm vụ để chỉnh nhanh không cần chuyển chế độ; rút gọn nút sửa khung giờ thành thanh nhỏ **`Đổi khung giờ`** chỉ mở khi cần đổi giờ đi làm về / giờ đi ngủ.
+
+---
+
+## [v2.12.0] — 2026-12-07 — Đồng Hồ Quỹ Thời Gian Thực & Chặn Vượt Quỹ, Luật Vi Phạm ≥50%, Nhắc Nhở & Lịch Sử Tự Vấn, Pomodoro Con Cho Việc Vặt và Biểu Đồ Kỷ Luật Lãng Phí
+### ✨ Thêm mới (Added)
+- **Lên Núi (`MONK`, `Alt + 1`) — Đồng Hồ Đếm Ngược Quỹ Thời Gian Thực & Chặn Đặt Nhiệm Vụ Vượt Quỹ** (`src/services/mountainBudgetEngine.ts`, `src/components/DailyMountainBudgetPanel.tsx`):
+  - Hiển thị đồng hồ đếm ngược thời gian thực từng giây (`HH:MM:SS`) cho khung quỹ rảnh đến giờ đi ngủ (hỗ trợ cả ca ngày, ca đêm và khung giờ qua nửa đêm như `20:00 → 01:00`).
+  - **Chặn nghiêm ngặt việc tạo/chốt kế hoạch vượt quá quỹ thực tế còn lại** (ví dụ 22:00 chỉ còn 1h đến 23:00 mà đặt 3h nhiệm vụ chưa làm → chặn chốt, báo chính xác số giờ vượt quá, kèm nút 1 chạm **`✂️ Tự co gọn vừa đúng quỹ còn lại`**; tính năng *Chia khoa học tự động* cũng tự căn theo quỹ thực còn lại).
+  - Cảnh báo nhịp độ trực tiếp khi quỹ thực không còn đủ để làm trọn 100% số việc còn lại (`deficitMins`) và hiển thị số phút đã trôi qua chưa sử dụng.
+- **Lên Núi (`MONK`, `Alt + 1`) — Phòng Pomodoro Con Có Tên Riêng Cho Nhiệm Vụ Loại "Việc Vặt"** (`src/types/models.ts`, `src/components/DailyMountainBudgetPanel.tsx`, `src/hooks/useFocusEngine.ts`, `src/App.tsx`):
+  - Đối với các mục loại `Việc vặt` (`SIDE_QUEST_GOAL_ID` hoặc `activityType === 'CHORE'`), thay vì chạy Pomodoro chung chung, người dùng mở vào **Phòng Pomodoro Con** để tạo nhiều Pomodoro nhỏ với tiêu đề & thời lượng riêng (*Tắm rửa*, *Dọn phòng*, *Giặt áo quần*, *Rửa bát*... kèm 6 gợi ý nhanh 1 chạm).
+  - Bắt đầu bất kỳ Pomodoro con nào sẽ chạy đúng tiêu đề việc đó và **tự động trừ trực tiếp vào cả tiến độ việc con lẫn tổng quỹ Việc vặt hôm nay**.
+- **Lên Núi (`MONK`, `Alt + 1`) — Hệ Thống Kiểm Toán Lãng Phí Quỹ & Biểu Đồ Kỷ Luật Thông Minh** (`src/services/mountainBudgetEngine.ts`, `src/components/MountainTimeStatsPanel.tsx`, `src/components/DailyMountainBudgetPanel.tsx`):
+  - Lưu trữ & hiển thị đầy đủ lịch sử từng ngày: thời gian đã làm, thời gian đặt ra nhưng bị bỏ dở, thời gian trôi lãng phí trong khung quỹ, trạng thái đạt/vi phạm luật `≥ 50%` của từng nhiệm vụ và trạng thái Đã/Chưa viết Tự Vấn.
+  - **Biểu Đồ Cột Chồng 7 / 14 Ngày** (*Thực làm* vs *Đặt ra bị bỏ dở* vs *Quỹ trống chưa đặt* + huy hiệu kỷ luật & dấu Tự Vấn), **Trợ Lý Phân Tích Kỷ Luật Thông Minh** tự chỉ ra "Điểm nghẽn hay bị bỏ dở nhất", **Nhật Ký Kiểm Toán Từng Ngày mở rộng được**, và dải **🔍 Gương kỷ luật hôm qua** ngay trên bảng việc hằng ngày.
+- **Lên Núi (`MONK`, `Alt + 1`) — Hiển Thị Trực Quan Lịch Sử Viết Tự Vấn** (`src/views/DisciplineHeatmap.tsx`, `src/components/MountainTimeStatsPanel.tsx`, `src/views/GoalInnerView.tsx`, `src/views/LawsView.tsx`):
+  - Dải lịch sử **14 ngày Tự Vấn** (`✓ Đã viết` / `○ Chưa viết`) xuất hiện trực quan trong cả *Thống Kê Leo Núi* lẫn màn hình *Tự Vấn Đỉnh Núi*, cùng chấm dấu cyan góc ô ngày + KPI `📝 Đã Tự Vấn` trên **Bản Đồ Nhiệt Kỷ Luật**.
+
+### 🔧 Cải tiến (Changed)
+- **Bộ Luật Núi (`src/services/mountainLaws.ts`, `scripts/lawEngine.mjs`, `src/views/LawsView.tsx`, `src/App.tsx`)**:
+  - **Luật 1 — Chuẩn Vi Phạm `≥ 50%` Cho MỌI Nhiệm Vụ Đặt Ra Trong Ngày:** Áp dụng đồng đều cho toàn bộ nhiệm vụ đã đặt trong Quỹ Thời Gian (Đỉnh Núi, hoạt động tự chọn và Việc vặt) lẫn Todo Công Phá độc lập — mỗi nhiệm vụ cần đạt tối thiểu 50% thời lượng (VD: đặt 2h phải làm ≥ 1h). Chỉ cần **bất kỳ 1 nhiệm vụ nào** không đạt 50% (kể cả đã xong 3/5 mục, mục 4–5 chưa đủ 50%) sẽ tính gộp thành **1 lần vi phạm** vào cuối ngày. Hiển thị vạch mốc `50%` trực tiếp trên thanh tiến độ từng thẻ nhiệm vụ.
+  - **Tự Vấn (Luật #4) Không Còn Tính Vi Phạm:** Không viết Tự Vấn sẽ **không bao giờ bị tính vi phạm hay mất Streak** (đồng bộ cả giao diện React lẫn daemon nền `scripts/lawEngine.mjs`); chuyển sang cơ chế **nhắc nhở thân thiện màu vàng hổ phách** trên thanh đầu trang, bảng Quỹ ngày và màn hình Bộ Luật Núi.
+
+---
+
+## [v2.11.0] — 2026-12-07 — Quỹ Thời Gian Leo Núi Hằng Ngày & Thống Kê Thời Gian, Lịch Thêm Đếm Ngược 1 Chạm, và Tiện Ích Tính Lương Thực Nhận Công Ty
+### ✨ Thêm mới (Added)
+- **Lên Núi (`MONK`, `Alt + 1`) — Quỹ Thời Gian Leo Núi Hằng Ngày & Đếm Ngược Tự Động Theo Pomodoro** (`src/services/mountainBudgetEngine.ts`, `src/components/DailyMountainBudgetPanel.tsx`, `src/views/UnifiedTasksView.tsx`, `src/App.tsx`, `src/types/models.ts`, `src/styles/shanshui.css`):
+  - Bổ sung bảng **⛰️ Quỹ Thời Gian Leo Núi Hôm Nay** ngay đầu tab **`⚡ Bảng Việc Tập Trung` (`Ctrl + 2`)**: nhập **giờ đi làm về → giờ đi ngủ** (hỗ trợ cả ca đêm qua nửa đêm, ví dụ `19:00 → 23:00 = 4 giờ` hoặc `20:00 → 01:00 = 5 giờ`), tự tính tổng quỹ thời gian rảnh trong ngày.
+  - Cho phép người dùng tự chọn hôm nay leo những **Đỉnh Núi / Mục tiêu** nào (hoặc thêm **Hoạt động tự chọn** như *Học Guitar*, *Tập thể dục*, *Việc vặt*) và phân bổ thời lượng cụ thể (`-15p / +15p / +30p / +1h`, **✨ Chia khoa học tự động**, hoặc **📋 Dùng lại khung hôm trước**).
+  - Bảng nhiệm vụ đếm ngược trực tiếp: bấm **1 chạm `▶ Pomodoro 25p / 50p / Trọn còn lại`** trên từng ngọn núi (không cần tạo Todo thủ công trước); thời gian Pomodoro đã làm + phiên đang chạy tự động trừ trực tiếp vào số phút còn lại của ngọn núi đó, hiện thanh tiến độ và dấu hoàn thành `✅ ĐẠT CHỈ TIÊU`.
+  - Lưu lịch sử kế hoạch quỹ hằng ngày vào `dailyMountainBudgets` và khuôn mẫu gần nhất vào `lastMountainBudgetTemplate` trong `data/len-nui-db.json`.
+- **Lên Núi (`MONK`, `Alt + 1`) — Thống Kê Thời Gian Leo Núi Theo Từng Mục Tiêu** (`src/components/MountainTimeStatsPanel.tsx`, `src/views/TimeAuditView.tsx`, `src/services/mountainBudgetEngine.ts`):
+  - Thêm tab con **`⛰️ Thống Kê Thời Gian Leo Núi` (`MOUNTAIN_STATS`)** trong **`Quỹ Thời Gian` (`Ctrl + 4`)** (mở nhanh 1 chạm từ nút `📊 Thống Kê Thời Gian Leo Núi` ở bảng quỹ ngày).
+  - Xếp hạng tổng số giờ/phút & số phiên đã đổ vào từng **Đỉnh Núi / Hoạt động** theo 4 khung thời gian (**Hôm nay / 7 ngày / 30 ngày / Toàn thời gian**), kèm tỷ trọng %, tiến độ so với chỉ tiêu kế hoạch và **biểu đồ cột 7 ngày Thực tế vs Kế hoạch**.
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — 💰 Tính Lương Thực Nhận Công Ty (`SALARY_CALC`)** (`src/components/tools/SalaryCalculatorTool.tsx`, `src/views/ToolsAppView.tsx`, `src/components/QuickCommandPalette.tsx`, `src/services/currencyEngine.ts`, `src/types/models.ts`):
+  - Tiện ích tính lương thực nhận chuyên dụng theo đúng cơ cấu lương thực tế tại công ty, điền thủ công các thành phần qua `SmartNumberInput` (tách số `12,000,000` + phím nhanh `000` / `000000`):
+    1. **Lương cơ bản** (kèm công chuẩn tháng, số công thực tế, giờ/ngày → tự tính lương theo công & đơn giá lương 1 giờ làm chuẩn).
+    2. **Phụ cấp linh hoạt nhiều khoản** (*Tiền nhà ở, Tiền hiệu suất, Tiền chuyên cần, Hỗ trợ ăn/xăng* + thêm/xóa tùy biến).
+    3. **Tổng lương làm thêm giờ (OT)** tách rõ 3 mức hệ số: **Tăng ca 150% (`×1.5`)**, **Tăng ca 200% (`×2.0`)**, và **Tăng ca 390% (`×3.9`)** theo giờ (có thể khóa/ghi đè đơn giá 1 giờ riêng nếu công ty tính khác lương cơ bản).
+    4. **Trợ cấp ca đêm** linh hoạt 3 cách nhập (*Nhập thẳng VNĐ*, *Theo số ca đêm × đơn giá/ca*, hoặc *Theo số giờ ca đêm × % phụ cấp*).
+    5. **Tổng các khoản khấu trừ** (*BHXH/BHYT/BHTN* có nút điền nhanh `10.5%`, *Thuế TNCN*, *Khấu trừ khác* + thêm khoản tùy chỉnh).
+  - Phiếu lương tổng hợp trực tiếp **Tổng Thu Nhập (Gross) − Tổng Khấu Trừ = Lương Thực Nhận (Net)** kèm biểu đồ cơ cấu thu nhập, nút Copy phiếu lương và **Lưu lịch sử bảng lương theo từng tháng** vào `toolsHub.salaryRecords`.
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`) — Chọn Ngày Trực Tiếp Trên Lịch Vạn Niên Để Thêm Vào "Đếm Ngược Mốc Quan Trọng"** (`src/components/tools/LunarDateTool.tsx`):
+  - Ngay trong thẻ ngày đang chọn trên Lịch Vạn Niên bổ sung thanh hành động hiển thị khoảng cách so với hôm nay, danh sách mốc đếm ngược hiện có của ngày đó và nút **`🎯 Thêm DD/MM/YYYY vào Đếm ngược`** mở form tạo nhanh ngay tại chỗ (chọn icon, 4 gợi ý nhanh *Thi HSK / Deadline / Sinh nhật / Chuyến đi*, tiêu đề & ghi chú).
+  - Các ô ngày trên lưới Lịch Tháng tự động đánh dấu huy hiệu mốc đếm ngược (`has-countdown` + icon + tên mốc).
+
+### 🔧 Cải tiến (Changed)
+- **Trạm Tiện Ích (`TOOLS`, `Alt + 3`)**: Thay thế tiện ích **`Bộ Tính Nhanh Đời Sống` (`SMART_CALC`)** trong thanh bên và bảng nhảy nhanh `Ctrl + K` bằng **`💰 Tính Lương Thực Nhận` (`SALARY_CALC`)**; tự động chuyển đổi an toàn nếu dữ liệu cũ đang chọn `SMART_CALC` sang `SALARY_CALC`.
+
+---
+
 ## [v2.10.0] — 2026-12-03 — Thư Viện 16 Phương Pháp Học Ngoại Ngữ Khoa Học Đã Được Nghiên Cứu & Thực Nghiệm (Huáyǔ Hub)
 ### 🔧 Cải tiến (Changed)
 - **Huáyǔ Hub (`CHINESE`, `Alt + 2`) — Nâng cấp tab "8 Cách Học Độc Lạ" thành "📚 Tổng Hợp Phương Pháp Học Ngoại Ngữ Hiệu Quả Nhất Đã Được Nghiên Cứu (16 phương pháp)"** (`src/data/huayuBrainMethodsData.ts`, `src/views/HuayuHubView.tsx`, `src/types/models.ts`, `src/styles/shanshui.css`):

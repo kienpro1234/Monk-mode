@@ -21,7 +21,7 @@ import { CurrencyConverterTool } from '../components/CurrencyConverterTool';
 import { ProCalculatorTool } from '../components/tools/ProCalculatorTool';
 import { UnitClockTool } from '../components/tools/UnitClockTool';
 import { LunarDateTool } from '../components/tools/LunarDateTool';
-import { SmartCalcTool } from '../components/tools/SmartCalcTool';
+import { SalaryCalculatorTool } from '../components/tools/SalaryCalculatorTool';
 import { AmbientMixerTool } from '../components/tools/AmbientMixerTool';
 import { SleepBreathHealthTool } from '../components/tools/SleepBreathHealthTool';
 import { ScratchpadTextTool } from '../components/tools/ScratchpadTextTool';
@@ -81,9 +81,9 @@ const TOOL_GROUPS: Array<{ title: string; items: ToolNavEntry[] }> = [
         icon: <Calendar size={15} />,
       },
       {
-        id: 'SMART_CALC',
-        label: 'Bộ Tính Nhanh Đời Sống',
-        shortDesc: 'Gross↔Net VN, Chia bill, Lãi kép, Trả góp',
+        id: 'SALARY_CALC',
+        label: 'Tính Lương Thực Nhận',
+        shortDesc: 'Lương CB, phụ cấp, tăng ca 150%/200%/390%, ca đêm & khấu trừ',
         icon: <Calculator size={15} />,
       },
     ],
@@ -277,7 +277,19 @@ export const ToolsAppView: React.FC<ToolsAppViewProps> = ({
             />
           )}
 
-          {data.activeToolId === 'SMART_CALC' && <SmartCalcTool />}
+          {(data.activeToolId === 'SALARY_CALC' || data.activeToolId === 'SMART_CALC') && (
+            <SalaryCalculatorTool
+              config={data.salaryConfig}
+              records={data.salaryRecords || []}
+              onChangeConfig={(next) =>
+                onUpdateData((prev) => ({ ...prev, salaryConfig: next }))
+              }
+              onChangeRecords={(next) =>
+                onUpdateData((prev) => ({ ...prev, salaryRecords: next }))
+              }
+              onShowMessage={onShowMessage}
+            />
+          )}
 
           {data.activeToolId === 'AMBIENT' && <AmbientMixerTool />}
 

@@ -1,16 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, FileText, Mountain } from 'lucide-react';
 import { ViolationRecord, ViolationRootCause } from '../types/models';
 import {
   VIOLATION_ROOT_CAUSE_META,
   VIOLATION_TYPE_LABELS,
   VIOLATION_TYPE_SHORT_LABELS,
+  getTodayDateStr,
   getViolationSubLogs,
 } from '../services/mountainLaws';
+import {
+  HistoryFilterBar,
+  HistoryLoadMoreBar,
+  HistoryRangeState,
+  createDefaultHistoryRange,
+  filterItemsByHistoryRange,
+} from './HistoryFilterBar';
 
 interface ViolationLedgerListProps {
   violations: ViolationRecord[];
-  maxHeight?: number;
+  maxHeight?: number | null;
   defaultExpandFirst?: boolean;
   emptyText?: string;
   onUpdateViolationPostMortem?: (
@@ -27,12 +35,36 @@ export const ViolationLedgerList: React.FC<ViolationLedgerListProps> = ({
   emptyText = '✅ Sổ án hoàn toàn thanh sạch! Hãy tiếp tục duy trì kỷ luật mỗi ngày.',
   onUpdateViolationPostMortem,
 }) => {
+  const todayStr = useMemo(() => getTodayDateStr(), []);
+  const [filterState, setFilterState] = useState<HistoryRangeState>(() =>
+    createDefaultHistoryRange(todayStr, violations.length > 8 ? '30D' : 'ALL')
+  );
+  const [causeFilter, setCauseFilter] = useState<'ALL' | ViolationRootCause>('ALL');
+  const [shownLimit, setShownLimit] = useState<number>(15);
+
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() => {
     if (defaultExpandFirst && violations.length > 0) {
       return { [violations[0].id]: true };
     }
     return {};
   });
+
+  const filteredViolations = useMemo(() => {
+    const byDate = filterItemsByHistoryRange(
+      violations,
+      todayStr,
+      filterState,
+      (v) => v.date,
+      (v) => `${v.reason} ${v.goalTitle || ''} ${(v.details || []).join(' ')}`
+    );
+    if (causeFilter === 'ALL') return byDate;
+    return byDate.filter((v) => v.rootCause === causeFilter);
+  }, [violations, todayStr, filterState, causeFilter]);
+
+  const displayedViolations = useMemo(
+    () => filteredViolations.slice(0, shownLimit),
+    [filteredViolations, shownLimit]
+  );
 
   const toggleExpand = (id: string) => {
     setExpandedMap((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -57,11 +89,49 @@ export const ViolationLedgerList: React.FC<ViolationLedgerListProps> = ({
   }
 
   return (
-    <div
-      className="violations-log-list"
-      style={{ maxHeight, overflowY: 'auto', paddingRight: 4 }}
-    >
-      {violations.map((v, idx) => {
+    <div>
+      {violations.length > 5 && (
+        <HistoryFilterBar
+          todayStr={todayStr}
+          state={filterState}
+          onChange={(next) => {
+            setFilterState(next);
+            setShownLimit(15);
+          }}
+          totalCount={violations.length}
+          filteredCount={filteredViolations.length}
+          presets={['7D', '30D', '90D', 'ALL', 'CUSTOM']}
+          searchPlaceholder="Tìm lỗi theo ngày, tên núi, lý do..."
+          compact
+          extraControls={
+            <select
+              className="zen-input hfb-select"
+              value={causeFilter}
+              onChange={(e) => {
+                setCauseFilter(e.target.value as 'ALL' | ViolationRootCause);
+                setShownLimit(15);
+              }}
+            >
+              <option value="ALL">Mọi nguyên nhân</option>
+              {(Object.keys(VIOLATION_ROOT_CAUSE_META) as ViolationRootCause[]).map((c) => (
+                <option key={c} value={c}>
+                  {VIOLATION_ROOT_CAUSE_META[c].icon} {VIOLATION_ROOT_CAUSE_META[c].shortLabel}
+                </option>
+              ))}
+            </select>
+          }
+        />
+      )}
+
+      <div
+        className="violations-log-list"
+        style={
+          maxHeight && maxHeight > 0
+            ? { maxHeight, overflowY: 'auto', paddingRight: 4 }
+            : undefined
+        }
+      >
+        {displayedViolations.map((v, idx) => {
         const subLogs = getViolationSubLogs(v);
         const isExpanded = Boolean(expandedMap[v.id]);
         const uniqueShortLawTags: string[] = [];
@@ -94,7 +164,7 @@ export const ViolationLedgerList: React.FC<ViolationLedgerListProps> = ({
               <div className="vio-card-header-left">
                 <div className="vio-card-badges-row">
                   <span className="violation-scar-tag">
-                    VI PHẠM #{violations.length - idx}
+                    VI PHẠM #{filteredViolations.length - idx}
                   </span>
                   <strong className="vio-card-date">Ngày {v.date}</strong>
                   <span className="vio-error-count-pill">
@@ -205,6 +275,14 @@ export const ViolationLedgerList: React.FC<ViolationLedgerListProps> = ({
           </div>
         );
       })}
+      </div>
+      <HistoryLoadMoreBar
+        shownCount={displayedViolations.length}
+        totalCount={filteredViolations.length}
+        step={15}
+        onLoadMore={() => setShownLimit((n) => n + 15)}
+        onShowAll={() => setShownLimit(filteredViolations.length)}
+      />
     </div>
   );
 };

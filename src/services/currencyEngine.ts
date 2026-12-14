@@ -199,7 +199,7 @@ const VALID_TOOL_IDS = new Set([
   'PRO_CALC',
   'UNIT_CLOCK',
   'LUNAR_DATE',
-  'SMART_CALC',
+  'SALARY_CALC',
   'AMBIENT',
   'WELLNESS',
   'SCRATCHPAD',
@@ -268,9 +268,10 @@ export function normalizeToolsHubData(raw?: ToolsHubData | null): ToolsHubData {
   const chartRange = validRanges.includes(cur.chartRange as CurrencyChartRange)
     ? (cur.chartRange as CurrencyChartRange)
     : '3M';
+  const normalizedActiveRaw = raw.activeToolId === 'SMART_CALC' ? 'SALARY_CALC' : raw.activeToolId;
   const activeToolId: UtilityToolId =
-    typeof raw.activeToolId === 'string' && VALID_TOOL_IDS.has(raw.activeToolId)
-      ? (raw.activeToolId as UtilityToolId)
+    typeof normalizedActiveRaw === 'string' && VALID_TOOL_IDS.has(normalizedActiveRaw)
+      ? (normalizedActiveRaw as UtilityToolId)
       : 'CURRENCY';
 
   return {
@@ -315,6 +316,8 @@ export function normalizeToolsHubData(raw?: ToolsHubData | null): ToolsHubData {
         : def.wheelOptions,
     wheelPresets: Array.isArray(raw.wheelPresets) ? raw.wheelPresets : [],
     tarotReadings: Array.isArray(raw.tarotReadings) ? raw.tarotReadings : [],
+    salaryConfig: raw.salaryConfig,
+    salaryRecords: Array.isArray(raw.salaryRecords) ? raw.salaryRecords : [],
   };
 }
 

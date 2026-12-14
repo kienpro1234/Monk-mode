@@ -1,8 +1,11 @@
 import {
   DailyStrikeTodoEntity,
   MonkDatabaseSchema,
+  PeakGoalEntity,
   SIDE_QUEST_GOAL_ID,
 } from '../types/models';
+
+export const CUSTOM_BUDGET_SOURCE_ID = '__CUSTOM_BUDGET__';
 
 export type UnifiedSourceFilter = 'ALL' | 'CLIMB' | 'SIDE_QUEST';
 export type UnifiedStatusFilter =
@@ -11,9 +14,93 @@ export type UnifiedStatusFilter =
   | 'DONE_TODAY'
   | 'ALL_HISTORY';
 
+export type StrikeSourceKind = 'PEAK_GOAL' | 'SIDE_QUEST' | 'CUSTOM_BUDGET';
+
+export function isStrikeBonusOffWindowTitle(title?: string): boolean {
+  return /^\s*⚡\s*Ngoài quỹ:/i.test(title || '');
+}
+
+/**
+ * Single source of truth determining whether a DailyStrikeTodoEntity is a Side Quest / Việc Vặt
+ * (includes explicit SIDE_QUEST_GOAL_ID, CHORE activityType, and Chore sub-Pomodoros created from Budget).
+ */
+export function isStrikeSideQuest(
+  strike: Pick<DailyStrikeTodoEntity, 'goalId' | 'activityType' | 'budgetSubTaskId'>
+): boolean {
+  return (
+    strike.goalId === SIDE_QUEST_GOAL_ID ||
+    strike.activityType === 'CHORE' ||
+    Boolean(strike.budgetSubTaskId)
+  );
+}
+
+export interface ClassifiedStrikeSource {
+  kind: StrikeSourceKind;
+  isSideQuest: boolean;
+  isPeakGoal: boolean;
+  isCustomBudget: boolean;
+  isBonusOffWindow: boolean;
+  sourceId: string;
+  label: string;
+  canNavigateToGoal: boolean;
+}
+
+/**
+ * Classifies any DailyStrikeTodoEntity into one of 3 clean buckets:
+ * - SIDE_QUEST: Việc Vặt (không phạt Luật, kể cả Pomodoro con của Việc Vặt từ Quỹ Ngày)
+ * - PEAK_GOAL: Công Phá thuộc một Đỉnh Núi có thật trong `db.peakGoals`
+ * - CUSTOM_BUDGET: Nhiệm vụ tự do tạo từ Quỹ Ngày / Tranh thủ ngoài quỹ (`CUSTOM::...` hoặc Đỉnh Núi đã xóa)
+ */
+export function classifyStrikeSource(
+  strike: Pick<DailyStrikeTodoEntity, 'goalId' | 'activityType' | 'budgetSubTaskId' | 'title'>,
+  goalsMap: Map<string, Pick<PeakGoalEntity, 'id' | 'title'>>
+): ClassifiedStrikeSource {
+  const isBonus = isStrikeBonusOffWindowTitle(strike.title);
+
+  if (isStrikeSideQuest(strike)) {
+    return {
+      kind: 'SIDE_QUEST',
+      isSideQuest: true,
+      isPeakGoal: false,
+      isCustomBudget: false,
+      isBonusOffWindow: isBonus,
+      sourceId: SIDE_QUEST_GOAL_ID,
+      label: 'Việc Vặt',
+      canNavigateToGoal: false,
+    };
+  }
+
+  const realGoal = goalsMap.get(strike.goalId);
+  if (realGoal) {
+    return {
+      kind: 'PEAK_GOAL',
+      isSideQuest: false,
+      isPeakGoal: true,
+      isCustomBudget: false,
+      isBonusOffWindow: isBonus,
+      sourceId: realGoal.id,
+      label: realGoal.title,
+      canNavigateToGoal: true,
+    };
+  }
+
+  return {
+    kind: 'CUSTOM_BUDGET',
+    isSideQuest: false,
+    isPeakGoal: false,
+    isCustomBudget: true,
+    isBonusOffWindow: isBonus,
+    sourceId: CUSTOM_BUDGET_SOURCE_ID,
+    label: isBonus ? 'Ngoài Quỹ Tự Chọn' : 'Quỹ Ngày Tự Chọn',
+    canNavigateToGoal: false,
+  };
+}
+
 export interface UnifiedSourceBreakdownItem {
   sourceId: string;
+  kind: StrikeSourceKind;
   isSideQuest: boolean;
+  isCustomBudget: boolean;
   label: string;
   totalToday: number;
   doneToday: number;
@@ -84,7 +171,9 @@ export function computeUnifiedTasksSummary(
     if (!g.isCompleted) {
       breakdownMap.set(g.id, {
         sourceId: g.id,
+        kind: 'PEAK_GOAL',
         isSideQuest: false,
+        isCustomBudget: false,
         label: g.title,
         totalToday: 0,
         doneToday: 0,
@@ -94,9 +183,23 @@ export function computeUnifiedTasksSummary(
       });
     }
   }
+  breakdownMap.set(CUSTOM_BUDGET_SOURCE_ID, {
+    sourceId: CUSTOM_BUDGET_SOURCE_ID,
+    kind: 'CUSTOM_BUDGET',
+    isSideQuest: false,
+    isCustomBudget: true,
+    label: 'Quỹ Ngày Tự Chọn',
+    totalToday: 0,
+    doneToday: 0,
+    pendingCount: 0,
+    completedMinsToday: 0,
+    plannedMinsToday: 0,
+  });
   breakdownMap.set(SIDE_QUEST_GOAL_ID, {
     sourceId: SIDE_QUEST_GOAL_ID,
+    kind: 'SIDE_QUEST',
     isSideQuest: true,
+    isCustomBudget: false,
     label: 'Việc Vặt',
     totalToday: 0,
     doneToday: 0,
@@ -106,16 +209,18 @@ export function computeUnifiedTasksSummary(
   });
 
   for (const s of allStrikes) {
-    const isSq = s.goalId === SIDE_QUEST_GOAL_ID;
+    const src = classifyStrikeSource(s, goalsMap);
+    const isSq = src.isSideQuest;
     const isDone = s.status === 'COMPLETED';
     const isToday = s.date === todayStr;
 
-    if (!breakdownMap.has(s.goalId)) {
-      const gTitle = goalsMap.get(s.goalId)?.title || 'Đỉnh Núi';
-      breakdownMap.set(s.goalId, {
-        sourceId: s.goalId,
-        isSideQuest: isSq,
-        label: isSq ? 'Việc Vặt' : gTitle,
+    if (!breakdownMap.has(src.sourceId)) {
+      breakdownMap.set(src.sourceId, {
+        sourceId: src.sourceId,
+        kind: src.kind,
+        isSideQuest: src.isSideQuest,
+        isCustomBudget: src.isCustomBudget,
+        label: src.label,
         totalToday: 0,
         doneToday: 0,
         pendingCount: 0,
@@ -123,7 +228,7 @@ export function computeUnifiedTasksSummary(
         plannedMinsToday: 0,
       });
     }
-    const bucket = breakdownMap.get(s.goalId)!;
+    const bucket = breakdownMap.get(src.sourceId)!;
 
     if (!isDone) {
       allPendingCount += 1;
@@ -157,14 +262,19 @@ export function computeUnifiedTasksSummary(
         todayClimbTotal += 1;
         climbCompletedMinsToday += comp;
         if (isDone) todayClimbDone += 1;
-        else todayClimbPending += 1;
+        else if (!src.isBonusOffWindow) todayClimbPending += 1;
       }
     }
   }
 
-  const sourceBreakdown = Array.from(breakdownMap.values()).filter(
-    (b) => b.totalToday > 0 || b.pendingCount > 0 || !b.isSideQuest
-  );
+  // Only show active Peak Goals + Side Quest / Custom Budget buckets when they have real items (zero phantom 0/0 chips!)
+  const sourceBreakdown = Array.from(breakdownMap.values()).filter((b) => {
+    if (b.kind === 'PEAK_GOAL') {
+      const g = goalsMap.get(b.sourceId);
+      return Boolean(g && !g.isCompleted) || b.totalToday > 0 || b.pendingCount > 0;
+    }
+    return b.totalToday > 0 || b.pendingCount > 0;
+  });
 
   return {
     todayTotal,
@@ -203,12 +313,19 @@ export function filterAndSortUnifiedTasks(
   const query = (opts.searchQuery || '').trim().toLowerCase();
 
   const filtered = allStrikes.filter((s) => {
-    const isSq = s.goalId === SIDE_QUEST_GOAL_ID;
+    const src = classifyStrikeSource(s, goalsMap);
+    const isSq = src.isSideQuest;
     if (opts.sourceFilter === 'CLIMB' && isSq) return false;
     if (opts.sourceFilter === 'SIDE_QUEST' && !isSq) return false;
 
     if (opts.goalIdFilter && opts.goalIdFilter !== 'ALL') {
-      if (s.goalId !== opts.goalIdFilter) return false;
+      if (opts.goalIdFilter === SIDE_QUEST_GOAL_ID) {
+        if (!isSq) return false;
+      } else if (opts.goalIdFilter === CUSTOM_BUDGET_SOURCE_ID) {
+        if (!src.isCustomBudget) return false;
+      } else if (s.goalId !== opts.goalIdFilter) {
+        return false;
+      }
     }
 
     const isDone = s.status === 'COMPLETED';
@@ -221,9 +338,7 @@ export function filterAndSortUnifiedTasks(
     }
 
     if (query) {
-      const parentTitle = isSq
-        ? 'việc vặt side quest'
-        : goalsMap.get(s.goalId)?.title || '';
+      const parentTitle = isSq ? 'việc vặt side quest' : src.label;
       const haystack = `${s.title} ${s.notes || ''} ${parentTitle}`.toLowerCase();
       if (!haystack.includes(query)) return false;
     }
@@ -245,8 +360,8 @@ export function filterAndSortUnifiedTasks(
       const bMit = b.isMitToday && b.date === todayStr ? 0 : 1;
       if (aMit !== bMit) return aMit - bMit;
 
-      const aSq = a.goalId === SIDE_QUEST_GOAL_ID ? 1 : 0;
-      const bSq = b.goalId === SIDE_QUEST_GOAL_ID ? 1 : 0;
+      const aSq = isStrikeSideQuest(a) ? 1 : 0;
+      const bSq = isStrikeSideQuest(b) ? 1 : 0;
       if (aSq !== bSq) return aSq - bSq;
 
       const aTime = a.scheduledTime || '';

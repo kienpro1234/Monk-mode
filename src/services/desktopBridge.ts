@@ -2,6 +2,8 @@ import { MonkDatabaseSchema } from '../types/models';
 import { createDefaultOptimizationNotes, createInitialDatabase } from './defaultData';
 import { normalizeToolsHubData } from './currencyEngine';
 import { normalizeNotesHubData } from './notesEngine';
+import { normalizeFitnessHubData } from './fitnessEngine';
+import { normalizeBrainHubData } from './brainGymEngine';
 
 export interface RunningOSApp {
   Id: number;
@@ -236,11 +238,59 @@ function migrateSleepSlotsInPlan(plan: MonkDatabaseSchema['climbingSchedulePlan'
   };
 }
 
+function healCompletedStrikesOnLoad(
+  rawStrikes: MonkDatabaseSchema['dailyStrikes'],
+  rawLogs: MonkDatabaseSchema['focusSessionLogs']
+): MonkDatabaseSchema['dailyStrikes'] {
+  if (!Array.isArray(rawStrikes)) return [];
+  const logs = Array.isArray(rawLogs) ? rawLogs : [];
+  const loggedMinsByStrike = new Map<string, number>();
+  const latestEndByStrike = new Map<string, number>();
+  for (const l of logs) {
+    if (!l?.strikeId) continue;
+    loggedMinsByStrike.set(
+      l.strikeId,
+      (loggedMinsByStrike.get(l.strikeId) || 0) + Math.max(0, l.durationMins || 0)
+    );
+    const endTs = l.endedAt || l.startedAt || 0;
+    if (endTs > (latestEndByStrike.get(l.strikeId) || 0)) {
+      latestEndByStrike.set(l.strikeId, endTs);
+    }
+  }
+
+  return rawStrikes.map((s) => {
+    if (!s || s.status === 'COMPLETED' || s.completedAt) return s;
+    const hasPhoto =
+      Boolean(s.proofPhotoUri) ||
+      Boolean(s.proofPhotosList && s.proofPhotosList.length > 0);
+    if (s.requiresPhoto && !hasPhoto) return s;
+
+    const effectiveDoneMins = Math.max(
+      s.completedPomodoroMins || 0,
+      loggedMinsByStrike.get(s.id) || 0
+    );
+    const targetMins = Math.max(1, s.requiredPomodoroMins || 15);
+    if (effectiveDoneMins >= targetMins) {
+      return {
+        ...s,
+        status: 'COMPLETED',
+        completedPomodoroMins: effectiveDoneMins,
+        completedAt: latestEndByStrike.get(s.id) || s.createdAt || Date.now(),
+        savedPomoSecondsLeft: null,
+        savedPomoTotalSeconds: null,
+        savedPomoSelectedMins: null,
+      };
+    }
+    return s;
+  });
+}
+
 function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchema | null {
   if (!raw || !raw.session) return null;
   if (isLegacyTestDatabase(raw)) {
     return null; // Force clean initialization without test data
   }
+  const normalizedLogs = Array.isArray(raw.focusSessionLogs) ? raw.focusSessionLogs : [];
   return {
     ...raw,
     session: {
@@ -250,7 +300,7 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
     },
     ritualGroups: Array.isArray(raw.ritualGroups) ? raw.ritualGroups : [],
     peakGoals: Array.isArray(raw.peakGoals) ? raw.peakGoals : [],
-    dailyStrikes: Array.isArray(raw.dailyStrikes) ? raw.dailyStrikes : [],
+    dailyStrikes: healCompletedStrikesOnLoad(raw.dailyStrikes, normalizedLogs),
     reflectionJournals: Array.isArray(raw.reflectionJournals) ? raw.reflectionJournals : [],
     sacredScrolls: Array.isArray(raw.sacredScrolls) ? raw.sacredScrolls : [],
     violations: Array.isArray(raw.violations) ? raw.violations : [],
@@ -258,7 +308,7 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
       ? raw.optimizationNotes
       : createDefaultOptimizationNotes(),
     climbingSchedulePlan: migrateSleepSlotsInPlan(raw.climbingSchedulePlan ?? null),
-    focusSessionLogs: Array.isArray(raw.focusSessionLogs) ? raw.focusSessionLogs : [],
+    focusSessionLogs: normalizedLogs,
     savedScheduleProfiles: Array.isArray(raw.savedScheduleProfiles)
       ? raw.savedScheduleProfiles.map((p) => ({
           ...p,
@@ -310,6 +360,8 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
       raw.passwordVault.cipher === 'AES-256-GCM'
         ? raw.passwordVault
         : null,
+    fitnessHub: normalizeFitnessHubData(raw.fitnessHub),
+    brainHub: normalizeBrainHubData(raw.brainHub),
   };
 }
 

@@ -485,6 +485,13 @@ function getDbRichnessScore(db) {
   const huayuCustom = Array.isArray(db.huayuHub?.customResources) ? db.huayuHub.customResources.length : 0;
   const diaryEntries = Array.isArray(db.notesHub?.diaryEntries) ? db.notesHub.diaryEntries.length : 0;
   const mindsetNotes = Array.isArray(db.notesHub?.mindsetNotes) ? db.notesHub.mindsetNotes.length : 0;
+  const fitnessWorkouts = Array.isArray(db.fitnessHub?.workoutLogs) ? db.fitnessHub.workoutLogs.length : 0;
+  const fitnessCustomEx = Array.isArray(db.fitnessHub?.customExercises) ? db.fitnessHub.customExercises.length : 0;
+  const fitnessBodyMetrics = Array.isArray(db.fitnessHub?.bodyMetrics) ? db.fitnessHub.bodyMetrics.length : 0;
+  const brainSessions = Array.isArray(db.brainHub?.sessions) ? db.brainHub.sessions.length : 0;
+  const brainCircuitDays = Array.isArray(db.brainHub?.dailyCircuitCompletedDates)
+    ? db.brainHub.dailyCircuitCompletedDates.length
+    : 0;
   const hasVault = db.passwordVault && typeof db.passwordVault.ciphertextB64 === 'string' ? 1 : 0;
   const vaultItemsHint = hasVault ? Math.max(0, Number(db.passwordVault.itemCountHint) || 0) : 0;
   const hasSchedule = db.climbingSchedulePlan && Array.isArray(db.climbingSchedulePlan.days) ? 1 : 0;
@@ -500,6 +507,11 @@ function getDbRichnessScore(db) {
     financeGoals * 30 +
     diaryEntries * 25 +
     mindsetNotes * 25 +
+    fitnessWorkouts * 30 +
+    fitnessCustomEx * 15 +
+    fitnessBodyMetrics * 10 +
+    brainSessions * 20 +
+    brainCircuitDays * 25 +
     huayuCustom * 15 +
     violations * 20 +
     journals * 15 +
@@ -2219,6 +2231,9 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.wasm': 'application/wasm',
 };
 
 const server = http.createServer(async (req, res) => {
