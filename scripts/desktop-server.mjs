@@ -40,7 +40,7 @@ const START_BG_VBS = path.join(ROOT, 'scripts', 'Start-Background.vbs');
 const TRAY_PS1_PATH = path.join(ROOT, 'scripts', 'tray-helper.ps1');
 
 const PREFERRED_PORT = Number(process.env.PORT || 5173);
-const DAEMON_API_VERSION = '2.3.1';
+const DAEMON_API_VERSION = '2.5.0';
 const IS_BACKGROUND =
   process.argv.includes('--background') || process.env.LEN_NUI_BACKGROUND === 'true';
 const NO_WINDOW = process.env.NO_WINDOW === 'true';
@@ -492,6 +492,8 @@ function getDbRichnessScore(db) {
   const brainCircuitDays = Array.isArray(db.brainHub?.dailyCircuitCompletedDates)
     ? db.brainHub.dailyCircuitCompletedDates.length
     : 0;
+  const captureItems = Array.isArray(db.captureHub?.items) ? db.captureHub.items.length : 0;
+  const translateSaved = Array.isArray(db.translateHub?.saved) ? db.translateHub.saved.length : 0;
   const hasVault = db.passwordVault && typeof db.passwordVault.ciphertextB64 === 'string' ? 1 : 0;
   const vaultItemsHint = hasVault ? Math.max(0, Number(db.passwordVault.itemCountHint) || 0) : 0;
   const hasSchedule = db.climbingSchedulePlan && Array.isArray(db.climbingSchedulePlan.days) ? 1 : 0;
@@ -507,6 +509,8 @@ function getDbRichnessScore(db) {
     financeGoals * 30 +
     diaryEntries * 25 +
     mindsetNotes * 25 +
+    captureItems * 25 +
+    translateSaved * 15 +
     fitnessWorkouts * 30 +
     fitnessCustomEx * 15 +
     fitnessBodyMetrics * 10 +
@@ -868,6 +872,25 @@ function extractEmbeddedProofsFromDb(db) {
     }
   }
 
+  let nextCaptureHub = db.captureHub;
+  if (db.captureHub && Array.isArray(db.captureHub.items)) {
+    let captureChanged = false;
+    const mappedCapture = db.captureHub.items.map((item) => {
+      const res = processImageArray(item?.imageUris, 'spark');
+      if (res.changed) {
+        captureChanged = true;
+        return { ...item, imageUris: res.arr };
+      }
+      return item;
+    });
+    if (captureChanged) {
+      nextCaptureHub = {
+        ...db.captureHub,
+        items: mappedCapture,
+      };
+    }
+  }
+
   if (migratedCount === 0) return { db, migratedCount: 0 };
   return {
     db: {
@@ -879,6 +902,7 @@ function extractEmbeddedProofsFromDb(db) {
       books: nextBooks,
       financeHub: nextFinanceHub,
       notesHub: nextNotesHub,
+      captureHub: nextCaptureHub,
     },
     migratedCount,
   };
@@ -977,6 +1001,9 @@ function collectReferencedProofNames(db) {
   }
   if (Array.isArray(db.notesHub?.mindsetNotes)) {
     for (const m of db.notesHub.mindsetNotes) inspectImageUris(m?.imageUris);
+  }
+  if (Array.isArray(db.captureHub?.items)) {
+    for (const sp of db.captureHub.items) inspectImageUris(sp?.imageUris);
   }
   if (Array.isArray(db.sacredScrolls)) {
     for (const sc of db.sacredScrolls) {
@@ -2222,6 +2249,406 @@ function sendPostToDaemon(port, endpoint) {
   });
 }
 
+function decodeHtmlEntitiesSafe(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      try {
+        return String.fromCodePoint(parseInt(hex, 16));
+      } catch {
+        return '';
+      }
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      try {
+        return String.fromCodePoint(parseInt(dec, 10));
+      } catch {
+        return '';
+      }
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isPrivateOrBlockedHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h === '::1' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h.endsWith('.localhost')
+  ) {
+    return true;
+  }
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) {
+    return true;
+  }
+  if (/^(fc|fd|fe80)/i.test(h)) return true;
+  return false;
+}
+
+function extractMetaTagContent(html, attrName, attrVal) {
+  const escaped = attrVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const p1 = new RegExp(
+    `<meta[^>]*\\b${attrName}=["']${escaped}["'][^>]*\\bcontent=["']([^"']+)["'][^>]*>`,
+    'i'
+  );
+  const m1 = html.match(p1);
+  if (m1?.[1]) return decodeHtmlEntitiesSafe(m1[1]);
+  const p2 = new RegExp(
+    `<meta[^>]*\\bcontent=["']([^"']+)["'][^>]*\\b${attrName}=["']${escaped}["'][^>]*>`,
+    'i'
+  );
+  const m2 = html.match(p2);
+  if (m2?.[1]) return decodeHtmlEntitiesSafe(m2[1]);
+  return '';
+}
+
+async function fetchSafeLinkPreview(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false };
+    }
+    if (isPrivateOrBlockedHost(parsed.hostname)) {
+      return { ok: false };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    let html = '';
+    let finalUrl = parsed.href;
+    try {
+      const response = await fetch(parsed.href, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+      });
+      if (!response.ok) return { ok: false };
+      finalUrl = response.url || parsed.href;
+      try {
+        const finalParsed = new URL(finalUrl);
+        if (isPrivateOrBlockedHost(finalParsed.hostname)) return { ok: false };
+      } catch {
+        return { ok: false };
+      }
+      const ct = (response.headers.get('content-type') || '').toLowerCase();
+      if (ct && !ct.includes('text/html') && !ct.includes('application/xhtml')) {
+        return { ok: false };
+      }
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let bytes = 0;
+        const MAX_BYTES = 350 * 1024;
+        while (bytes < MAX_BYTES) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          bytes += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (html.includes('</head>')) break;
+        }
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore
+        }
+      } else {
+        html = (await response.text()).slice(0, 350000);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!html) return { ok: false };
+
+    let title =
+      extractMetaTagContent(html, 'property', 'og:title') ||
+      extractMetaTagContent(html, 'name', 'twitter:title') ||
+      '';
+    if (!title) {
+      const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      if (tm?.[1]) title = decodeHtmlEntitiesSafe(tm[1]);
+    }
+    if (/^(facebook|log in or sign up to view|đăng nhập hoặc đăng ký để xem|tiktok - make your day|instagram)$/i.test(title)) {
+      title = '';
+    }
+    if (title.length > 220) title = `${title.slice(0, 217)}...`;
+
+    let description =
+      extractMetaTagContent(html, 'property', 'og:description') ||
+      extractMetaTagContent(html, 'name', 'twitter:description') ||
+      extractMetaTagContent(html, 'name', 'description') ||
+      '';
+    if (description.length > 320) description = `${description.slice(0, 317)}...`;
+
+    let thumbnailUrl =
+      extractMetaTagContent(html, 'property', 'og:image') ||
+      extractMetaTagContent(html, 'name', 'twitter:image') ||
+      '';
+    if (thumbnailUrl) {
+      try {
+        const resolved = new URL(thumbnailUrl, finalUrl);
+        thumbnailUrl =
+          resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.href : '';
+      } catch {
+        thumbnailUrl = '';
+      }
+    }
+
+    const ok = Boolean(title || description || thumbnailUrl);
+    return {
+      ok,
+      title: title || undefined,
+      description: description || undefined,
+      thumbnailUrl: thumbnailUrl || undefined,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+const ALLOWED_TRANSLATE_TARGETS = new Set(['vi', 'zh-CN', 'en', 'ja', 'ko']);
+const ALLOWED_TRANSLATE_SOURCES = new Set(['auto', 'vi', 'zh-CN', 'en', 'ja', 'ko']);
+
+function normalizeDetectedLangServer(raw) {
+  if (!raw) return undefined;
+  const lower = String(raw).trim().toLowerCase();
+  if (lower === 'vi' || lower.startsWith('vi-')) return 'vi';
+  if (lower === 'zh' || lower.startsWith('zh-')) return 'zh-CN';
+  if (lower === 'en' || lower.startsWith('en-')) return 'en';
+  if (lower === 'ja' || lower.startsWith('ja-')) return 'ja';
+  if (lower === 'ko' || lower.startsWith('ko-')) return 'ko';
+  return undefined;
+}
+
+function nfcStr(v) {
+  return typeof v === 'string' ? v.normalize('NFC') : '';
+}
+
+async function translateTextViaDaemon(rawText, rawSourceLang, rawTargetLang) {
+  const text = String(rawText || '').trim().slice(0, 5000);
+  if (!text) {
+    return { ok: false, translatedText: '', error: 'Chưa có văn bản để dịch.' };
+  }
+  const sl = ALLOWED_TRANSLATE_SOURCES.has(rawSourceLang) ? rawSourceLang : 'auto';
+  const tl = ALLOWED_TRANSLATE_TARGETS.has(rawTargetLang) ? rawTargetLang : 'vi';
+
+  const gtxUrl = new URL('https://translate.googleapis.com/translate_a/single');
+  gtxUrl.searchParams.set('client', 'gtx');
+  gtxUrl.searchParams.set('sl', sl);
+  gtxUrl.searchParams.set('tl', tl);
+  gtxUrl.searchParams.set('hl', 'vi');
+  for (const dt of ['t', 'bd', 'rm', 'at', 'qca', 'md', 'ex']) {
+    gtxUrl.searchParams.append('dt', dt);
+  }
+  gtxUrl.searchParams.set('dj', '1');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(gtxUrl.toString(), {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+      body: new URLSearchParams({ q: text }).toString(),
+    });
+    if (!response.ok) {
+      throw new Error(`Google GTX HTTP ${response.status}`);
+    }
+    const raw = await response.json();
+    const sentences = Array.isArray(raw?.sentences) ? raw.sentences : [];
+    const translatedText = sentences
+      .filter((s) => typeof s?.trans === 'string')
+      .map((s) => nfcStr(s.trans))
+      .join('')
+      .trim();
+
+    const sourceTranslit =
+      sentences
+        .filter((s) => typeof s?.src_translit === 'string' && s.src_translit.trim())
+        .map((s) => nfcStr(s.src_translit).trim())
+        .join(' ') || undefined;
+
+    const targetTranslit =
+      sentences
+        .filter((s) => typeof s?.translit === 'string' && s.translit.trim())
+        .map((s) => nfcStr(s.translit).trim())
+        .join(' ') || undefined;
+
+    const detectedSourceLang = normalizeDetectedLangServer(raw?.src);
+
+    let spellSuggestion;
+    if (typeof raw?.spell?.spell_res === 'string' && raw.spell.spell_res.trim()) {
+      const cleaned = nfcStr(raw.spell.spell_res).replace(/<[^>]+>/g, '').trim();
+      if (cleaned) spellSuggestion = cleaned;
+    }
+
+    const alternatives = [];
+    if (Array.isArray(raw?.alternative_translations) && raw.alternative_translations.length === 1) {
+      const alts = raw.alternative_translations[0]?.alternative;
+      if (Array.isArray(alts)) {
+        for (const a of alts) {
+          const w = nfcStr(a?.word_postproc).trim();
+          if (w && w !== translatedText && !alternatives.includes(w)) {
+            alternatives.push(w);
+          }
+        }
+      }
+    }
+
+    const dict = [];
+    if (Array.isArray(raw?.dict)) {
+      for (const grp of raw.dict.slice(0, 6)) {
+        const pos = nfcStr(grp?.pos).trim();
+        const terms = Array.isArray(grp?.terms)
+          ? grp.terms.map((t) => nfcStr(t).trim()).filter(Boolean)
+          : [];
+        const entries = Array.isArray(grp?.entry)
+          ? grp.entry
+              .slice(0, 10)
+              .map((e) => ({
+                word: nfcStr(e?.word).trim(),
+                reverseTranslations: Array.isArray(e?.reverse_translation)
+                  ? e.reverse_translation
+                      .slice(0, 5)
+                      .map((r) => nfcStr(r).trim())
+                      .filter(Boolean)
+                  : [],
+              }))
+              .filter((e) => e.word.length > 0)
+          : [];
+        if (pos || entries.length > 0 || terms.length > 0) {
+          dict.push({ pos: pos || 'Nghĩa khác', terms, entries });
+        }
+      }
+    }
+
+    const definitions = [];
+    if (Array.isArray(raw?.definitions)) {
+      for (const grp of raw.definitions.slice(0, 4)) {
+        const pos = nfcStr(grp?.pos).trim();
+        const entries = Array.isArray(grp?.entry)
+          ? grp.entry
+              .slice(0, 4)
+              .map((e) => ({
+                gloss: nfcStr(e?.gloss).trim(),
+                example: typeof e?.example === 'string' ? nfcStr(e.example).trim() : undefined,
+              }))
+              .filter((e) => e.gloss.length > 0)
+          : [];
+        if (entries.length > 0) {
+          definitions.push({ pos: pos || 'Định nghĩa', entries });
+        }
+      }
+    }
+
+    const examples = [];
+    if (Array.isArray(raw?.examples?.example)) {
+      for (const ex of raw.examples.example.slice(0, 6)) {
+        const txt = nfcStr(ex?.text).trim();
+        if (txt && !examples.includes(txt)) examples.push(txt);
+      }
+    }
+
+    return {
+      ok: translatedText.length > 0,
+      translatedText,
+      detectedSourceLang,
+      sourceTranslit,
+      targetTranslit,
+      spellSuggestion,
+      alternatives: alternatives.length > 0 ? alternatives.slice(0, 5) : undefined,
+      dict: dict.length > 0 ? dict : undefined,
+      definitions: definitions.length > 0 ? definitions : undefined,
+      examples: examples.length > 0 ? examples : undefined,
+      engine: 'google',
+    };
+  } catch {
+    // Graceful fallback to MyMemory when Google GTX fails
+    try {
+      const mmSl = sl === 'auto' ? (tl === 'vi' ? 'en' : 'vi') : sl;
+      const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+        text.slice(0, 500)
+      )}&langpair=${encodeURIComponent(`${mmSl}|${tl}`)}`;
+      const r2 = await fetch(mmUrl, { signal: AbortSignal.timeout(5000) });
+      if (r2.ok) {
+        const j2 = await r2.json();
+        const tr2 = nfcStr(j2?.responseData?.translatedText).trim();
+        if (tr2) {
+          return {
+            ok: true,
+            translatedText: tr2,
+            detectedSourceLang: normalizeDetectedLangServer(mmSl),
+            engine: 'mymemory',
+          };
+        }
+      }
+    } catch {
+      // Ignore fallback error
+    }
+    return {
+      ok: false,
+      translatedText: '',
+      error: 'Không kết nối được máy chủ dịch. Vui lòng kiểm tra mạng Internet.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchGoogleTtsBuffer(rawLang, rawQuery) {
+  const tl = ALLOWED_TRANSLATE_TARGETS.has(rawLang) ? rawLang : 'vi';
+  const q = String(rawQuery || '').trim().slice(0, 200);
+  if (!q) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(
+      tl
+    )}&q=${encodeURIComponent(q)}`;
+    const response = await fetch(ttsUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Referer: 'https://translate.google.com/',
+      },
+    });
+    if (!response.ok) return null;
+    const arrBuf = await response.arrayBuffer();
+    return Buffer.from(arrBuf);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -2770,6 +3197,53 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === '/api/app-build-info' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      let version = DAEMON_API_VERSION;
+      let bundleMtimeMs = 0;
+      let cssMtimeMs = 0;
+      let htmlMtimeMs = 0;
+      let serverFileMtimeMs = 0;
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
+        if (pkg && typeof pkg.version === 'string') version = pkg.version;
+      } catch {
+        // ignore
+      }
+      try {
+        bundleMtimeMs = Math.round(fs.statSync(path.join(DIST_DIR, 'app.bundle.js')).mtimeMs);
+      } catch {
+        // ignore
+      }
+      try {
+        cssMtimeMs = Math.round(fs.statSync(path.join(DIST_DIR, 'shanshui.css')).mtimeMs);
+      } catch {
+        // ignore
+      }
+      try {
+        htmlMtimeMs = Math.round(fs.statSync(path.join(DIST_DIR, 'index.html')).mtimeMs);
+      } catch {
+        // ignore
+      }
+      try {
+        serverFileMtimeMs = Math.round(fs.statSync(__filename).mtimeMs);
+      } catch {
+        // ignore
+      }
+      const buildId = `${version}-${bundleMtimeMs}-${cssMtimeMs}-${htmlMtimeMs}`;
+      res.end(
+        JSON.stringify({
+          ok: true,
+          version,
+          buildId,
+          bundleMtimeMs,
+          cssMtimeMs,
+          serverNeedsRestart: serverFileMtimeMs > startedAt + 1500,
+        })
+      );
+      return;
+    }
+
     if (pathname === '/api/daemon/status' && req.method === 'GET') {
       const db = readJsonSafe(DB_PATH);
       const now = Date.now();
@@ -3247,6 +3721,36 @@ const server = http.createServer(async (req, res) => {
         res.statusCode = 400;
       }
       res.end(JSON.stringify(result));
+      return;
+    }
+
+    if (pathname === '/api/utils/link-preview' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+      const preview = await fetchSafeLinkPreview(rawUrl);
+      res.end(JSON.stringify(preview));
+      return;
+    }
+
+    if (pathname === '/api/utils/translate' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await translateTextViaDaemon(body?.text, body?.sourceLang, body?.targetLang);
+      res.end(JSON.stringify(result));
+      return;
+    }
+
+    if (pathname === '/api/utils/tts' && req.method === 'GET') {
+      const lang = urlObj.searchParams.get('lang') || 'vi';
+      const q = urlObj.searchParams.get('q') || '';
+      const audioBuf = await fetchGoogleTtsBuffer(lang, q);
+      if (!audioBuf || audioBuf.length === 0) {
+        res.statusCode = 502;
+        res.end(JSON.stringify({ ok: false, error: 'TTS unavailable' }));
+        return;
+      }
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.end(audioBuf);
       return;
     }
 

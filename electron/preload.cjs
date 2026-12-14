@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('monkDesktopAPI', {
   exportScrollPdf: (payload) => ipcRenderer.invoke('os:export-scroll-pdf', payload),
   setContentProtection: (enabled) => ipcRenderer.invoke('os:set-content-protection', Boolean(enabled)),
   captureSafeScreenshot: (options) => ipcRenderer.invoke('os:capture-safe-screenshot', options || {}),
+  hardReload: () => ipcRenderer.invoke('os:hard-reload'),
   forceQuitDev: () => ipcRenderer.invoke('os:force-quit-dev'),
 
   onWindowFocusChanged: (callback) => {

@@ -8,6 +8,8 @@ import {
   Clock,
   Flame,
   Gauge,
+  GraduationCap,
+  HelpCircle,
   Mountain,
   Play,
   Sparkles,
@@ -17,15 +19,19 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import type { BrainDrillId, BrainHubData, BrainSubTab } from '../types/models';
+import type { BrainDifficultyTier, BrainDrillId, BrainHubData, BrainSubTab } from '../types/models';
 import {
+  BRAIN_DIFFICULTY_META_MAP,
+  BRAIN_DIFFICULTY_TIERS,
   BRAIN_DRILL_IDS,
   BRAIN_DRILLS_META,
   BRAIN_PILLARS_META,
   BRAIN_PILLARS_ORDER,
   BRAIN_SCIENCE_PROTOCOLS,
+  HANDCRAFTED_DETECTIVE_CASES,
   MENTAL_MATH_TRICKS,
   computeBrainProfileStats,
+  getBrainDrillTuning,
   recordBrainSession,
 } from '../services/brainGymEngine';
 import {
@@ -201,6 +207,8 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
   const [activeSession, setActiveSession] = useState<{
     mode: 'SINGLE' | 'DAILY_CIRCUIT';
     drillId: BrainDrillId;
+    forceBriefing?: boolean;
+    startInTutorial?: boolean;
   } | null>(null);
 
   const [historyRange, setHistoryRange] = useState<HistoryRangeState>(() =>
@@ -238,6 +246,26 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
   const handleToggleAutoSync = useCallback(() => {
     onUpdateData((prev) => ({ ...prev, autoSyncToMonkAudit: !prev.autoSyncToMonkAudit }));
   }, [onUpdateData]);
+
+  const handleSelectDifficultyTier = useCallback(
+    (tier: BrainDifficultyTier) => {
+      onUpdateData((prev) => ({ ...prev, difficultyTier: tier }));
+    },
+    [onUpdateData]
+  );
+
+  const handleToggleSkipBriefing = useCallback(
+    (drillId: BrainDrillId, skip: boolean) => {
+      onUpdateData((prev) => {
+        const current = prev.skippedBriefingDrills || [];
+        const next = skip
+          ? Array.from(new Set([...current, drillId]))
+          : current.filter((id) => id !== drillId);
+        return { ...prev, skippedBriefingDrills: next };
+      });
+    },
+    [onUpdateData]
+  );
 
   const handleRecordArenaSession = useCallback(
     (payload: ArenaCompletePayload): ArenaLastResultMeta => {
@@ -298,14 +326,18 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
     return (
       <div className="bg-root">
         <BrainDrillArena
-          key={`${activeSession.mode}-${activeSession.drillId}`}
+          key={`${activeSession.mode}-${activeSession.drillId}-${activeSession.forceBriefing ? 'g' : 'p'}-${activeSession.startInTutorial ? 't' : 'n'}`}
           mode={activeSession.mode}
           drillId={activeSession.drillId}
+          forceBriefing={activeSession.forceBriefing}
+          startInTutorial={activeSession.startInTutorial}
           data={data}
           todayStr={todayStr}
           onExit={() => setActiveSession(null)}
           onToggleSound={handleToggleSound}
           onToggleMathInputMode={handleToggleMathInputMode}
+          onSelectDifficultyTier={handleSelectDifficultyTier}
+          onToggleSkipBriefing={handleToggleSkipBriefing}
           onRecordSession={handleRecordArenaSession}
         />
       </div>
@@ -391,7 +423,7 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
           onClick={() => setSubTab('ARENA')}
         >
           <Zap size={15} />
-          <span>Phòng Tập Não (6 Bài)</span>
+          <span>Phòng Tập Não (7 Bài)</span>
         </button>
 
         <button
@@ -416,68 +448,154 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
           <BookOpen size={15} />
           <span>Bí Kíp Tính Nhẩm &amp; Khoa Học</span>
         </button>
+
+        {/* Global Quick Difficulty Tier Switcher */}
+        <div className="bg-lobby-tier-bar" role="group" aria-label="Chọn cấp độ tốc độ">
+          <span className="bg-lobby-tier-label">Tốc độ:</span>
+          {BRAIN_DIFFICULTY_TIERS.map((tm) => (
+            <button
+              key={tm.id}
+              type="button"
+              className={`bg-lobby-tier-chip ${data.difficultyTier === tm.id ? 'is-active' : ''}`}
+              style={{ '--tier-color': tm.color } as React.CSSProperties}
+              onClick={() => handleSelectDifficultyTier(tm.id)}
+              title={tm.tagline}
+            >
+              <span>{tm.icon}</span>
+              <span>{tm.shortLabel}</span>
+            </button>
+          ))}
+        </div>
       </nav>
 
       {/* =====================================================================
-          TAB 1: PHÒNG TẬP NÃO (DAILY 3-MIN SPRINT + 6 COMPACT DRILL CARDS)
+          TAB 1: PHÒNG TẬP NÃO (2 HERO FEATURED + 6 CORE DRILLS SYMMETRIC 3x2)
           ===================================================================== */}
       {subTab === 'ARENA' && (
         <div className="bg-section-stack">
-          {/* Daily 3-Min Mixed Sprint Hero Card */}
-          <section className="bg-sprint-hero">
-            <div className="bg-sprint-hero-left">
-              <div className="bg-sprint-top-pills">
-                <span className={`bg-sprint-pill ${profile.dailyCircuitDoneToday ? 'is-done' : 'is-fire'}`}>
-                  {profile.dailyCircuitDoneToday ? (
-                    <>
-                      <CheckCircle2 size={13} /> Đã hoàn thành hôm nay
-                    </>
-                  ) : (
-                    <>
-                      <Flame size={13} /> Bài tập khuyến nghị khi rảnh
-                    </>
-                  )}
-                </span>
-                <span className="bg-sprint-pill is-streak">
-                  🔥 Chuỗi {profile.streakDays} ngày
-                </span>
-                <span className="bg-sprint-pill is-goal">
-                  <Clock size={12} /> Hôm nay: {profile.todayMinutes} / {data.dailyGoalMins}p ({dailyGoalPct}%)
-                </span>
-              </div>
-
-              <h2>🔥 Khởi Động Não 3 Phút (3 Chặng Liên Hoàn)</h2>
-              <p className="bg-sprint-desc">
-                <strong>60s Tính Nhẩm</strong> → <strong>60s Chuyển Ngữ Cảnh</strong> → <strong>60s Suy Luận Logic</strong>.
-                Xóa sạch cảm giác "úng não", kích hoạt phản xạ nảy số cực nhanh bất cứ lúc nào rảnh!
-              </p>
-
-              <div className="bg-coach-tip">
-                <Sparkles size={14} />
-                <span>
-                  <strong>Gợi ý thông minh:</strong> {profile.recommendationText}
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-sprint-hero-right">
-              <button
-                type="button"
-                className="bg-sprint-cta-btn"
-                onClick={() => setActiveSession({ mode: 'DAILY_CIRCUIT', drillId: 'SPEED_MATH' })}
-              >
-                <Play size={18} fill="currentColor" />
-                <div>
-                  <strong>Bắt Đầu 3 Phút Ngay</strong>
-                  <span>Không cần chuẩn bị • Bấm là vào mạch</span>
+          {/* Top 2-Card Featured Row: Daily 3-Min Sprint + Conan Detective Deduction */}
+          <div className="bg-hero-dual-grid">
+            {/* Hero #1: Daily 3-Min Mixed Sprint */}
+            <section className="bg-sprint-hero">
+              <div className="bg-sprint-hero-left">
+                <div className="bg-sprint-top-pills">
+                  <span className={`bg-sprint-pill ${profile.dailyCircuitDoneToday ? 'is-done' : 'is-fire'}`}>
+                    {profile.dailyCircuitDoneToday ? (
+                      <>
+                        <CheckCircle2 size={13} /> Đã xong hôm nay
+                      </>
+                    ) : (
+                      <>
+                        <Flame size={13} /> Khởi động khi rảnh
+                      </>
+                    )}
+                  </span>
+                  <span className="bg-sprint-pill is-streak">
+                    🔥 Chuỗi {profile.streakDays} ngày
+                  </span>
+                  <span className="bg-sprint-pill is-goal">
+                    <Clock size={12} /> {profile.todayMinutes}/{data.dailyGoalMins}p ({dailyGoalPct}%)
+                  </span>
                 </div>
-              </button>
-            </div>
-          </section>
 
-          {/* 6 Scientific Drills Compact 3x2 Grid */}
+                <h2>🔥 Khởi Động Não 3 Phút</h2>
+                <p className="bg-sprint-desc">
+                  <strong>60s Tính Nhẩm</strong> → <strong>60s Đổi Ngữ Cảnh</strong> → <strong>60s Suy Luận Logic</strong>.
+                  Có bảng phổ biến luật &amp; đếm ngược 3-2-1 trước khi vào trận!
+                </p>
+
+                <div className="bg-coach-tip">
+                  <Sparkles size={14} />
+                  <span>{profile.recommendationText}</span>
+                </div>
+
+                <div className="bg-hero-btn-row">
+                  <button
+                    type="button"
+                    className="bg-sprint-cta-btn"
+                    onClick={() =>
+                      setActiveSession({ mode: 'DAILY_CIRCUIT', drillId: 'SPEED_MATH', forceBriefing: true })
+                    }
+                  >
+                    <Play size={16} fill="currentColor" />
+                    <span>Vào Mạch 3 Phút (Có Luật Chơi)</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Hero #2: Featured Conan Detective Mode */}
+            {(() => {
+              const detMeta = BRAIN_DRILLS_META.DETECTIVE_CASE;
+              const detProg = data.drillProgress.DETECTIVE_CASE;
+              const solvedCount = (data.solvedDetectiveCaseIds || []).length;
+              return (
+                <section className="bg-conan-hero">
+                  <div className="bg-sprint-top-pills">
+                    <span className="bg-sprint-pill is-conan">🕵️ MỚI • SUY LUẬN KIỂU CONAN</span>
+                    <span className="bg-sprint-pill is-goal">
+                      {detMeta.levelLabelPrefix}
+                      {detProg.level} • Đã phá {solvedCount}/{HANDCRAFTED_DETECTIVE_CASES.length}+ vụ
+                    </span>
+                  </div>
+
+                  <h2>🕵️ Thám Tử Conan — Phá Án &amp; Nảy Số</h2>
+                  <p className="bg-sprint-desc">
+                    <strong>20 hồ sơ trinh thám kinh điển + sinh vụ án vô hạn</strong>: soi kẽ hở lời khai, phá bằng chứng ngoại phạm, giải mật mã hấp hối &amp; hiện trường kín. Có <strong>Kính Lúp gợi ý</strong> và lật mở chân tướng 3 bước!
+                  </p>
+
+                  <div className="bg-conan-mini-stats">
+                    <span>Kỷ lục: <strong>{detProg.bestScore > 0 ? detProg.bestScore : '—'}</strong></span>
+                    <span>Tốc độ TB: <strong>{detProg.bestAvgReactionMs ? `${Math.round(detProg.bestAvgReactionMs / 1000)}s/vụ` : '—'}</strong></span>
+                    <span>Phiên: <strong>{detProg.sessionsCount}</strong></span>
+                  </div>
+
+                  <div className="bg-hero-btn-row">
+                    <button
+                      type="button"
+                      className="bg-conan-cta-btn"
+                      onClick={() => setActiveSession({ mode: 'SINGLE', drillId: 'DETECTIVE_CASE' })}
+                    >
+                      <Play size={16} fill="currentColor" />
+                      <span>Mở Hồ Sơ Phá Án (5 Vụ)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="bg-rule-ghost-btn is-tut"
+                      onClick={() =>
+                        setActiveSession({
+                          mode: 'SINGLE',
+                          drillId: 'DETECTIVE_CASE',
+                          startInTutorial: true,
+                        })
+                      }
+                      title="Chạy mô phỏng cầm tay chỉ việc từng bước trên hồ sơ Conan mẫu"
+                    >
+                      <GraduationCap size={14} /> Hướng dẫn trực quan
+                    </button>
+                    <button
+                      type="button"
+                      className="bg-rule-ghost-btn"
+                      onClick={() =>
+                        setActiveSession({
+                          mode: 'SINGLE',
+                          drillId: 'DETECTIVE_CASE',
+                          forceBriefing: true,
+                        })
+                      }
+                      title="Xem tóm tắt luật chơi"
+                    >
+                      <HelpCircle size={14} /> Luật
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
+          </div>
+
+          {/* 6 Core Scientific Drills Symmetric 3x2 Grid */}
           <section className="bg-drills-grid">
-            {BRAIN_DRILL_IDS.map((id) => {
+            {BRAIN_DRILL_IDS.filter((id) => id !== 'DETECTIVE_CASE').map((id) => {
               const meta = BRAIN_DRILLS_META[id];
               const prog = data.drillProgress[id];
               const pillar = BRAIN_PILLARS_META[meta.pillar];
@@ -528,9 +646,29 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
                   </div>
 
                   <div className="bg-drill-card-foot">
-                    <span className="bg-science-micro" title={meta.scienceRef}>
-                      🧬 {meta.scienceRef.split('•')[0].trim()}
-                    </span>
+                    <div className="bg-drill-help-pair">
+                      <button
+                        type="button"
+                        className="bg-drill-rule-btn is-tut"
+                        onClick={() =>
+                          setActiveSession({ mode: 'SINGLE', drillId: id, startInTutorial: true })
+                        }
+                        title="Mô phỏng trực quan từng bước cầm tay chỉ việc ngay trên bàn chơi"
+                      >
+                        <GraduationCap size={13} />
+                        <span>Trực quan</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="bg-drill-rule-btn"
+                        onClick={() =>
+                          setActiveSession({ mode: 'SINGLE', drillId: id, forceBriefing: true })
+                        }
+                        title="Xem tóm tắt luật chơi"
+                      >
+                        <HelpCircle size={13} />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       className="bg-drill-play-btn"
@@ -538,11 +676,14 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
                     >
                       <Play size={13} fill="currentColor" />
                       <span>
-                        {id === 'DUAL_N_BACK'
-                          ? `Tập ${prog.level}-Back`
-                          : id === 'MEMORY_SPAN'
-                          ? 'Tập 6 vòng'
-                          : `Tập ${meta.defaultDurationSecs}s`}
+                        {(() => {
+                          const t = getBrainDrillTuning(id, data.difficultyTier, prog.level);
+                          if (id === 'DUAL_N_BACK') {
+                            return `Tập ${t.nBackLevel}-Back (${(t.nBackStepMs / 1000).toFixed(1)}s)`;
+                          }
+                          if (id === 'MEMORY_SPAN') return 'Tập 6 vòng';
+                          return `Tập ${t.durationSecs}s`;
+                        })()}
                       </span>
                     </button>
                   </div>
@@ -674,7 +815,7 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
                   value={historyDrillFilter}
                   onChange={(e) => setHistoryDrillFilter(e.target.value as BrainDrillId | 'ALL')}
                 >
-                  <option value="ALL">Tất cả 6 bài tập</option>
+                  <option value="ALL">Tất cả 7 bài tập</option>
                   {BRAIN_DRILL_IDS.map((id) => (
                     <option key={id} value={id}>
                       {BRAIN_DRILLS_META[id].icon} {BRAIN_DRILLS_META[id].title}
@@ -718,6 +859,12 @@ export const BrainGymView: React.FC<BrainGymViewProps> = ({
                                   <strong>{m.title}</strong>
                                   {sess.isDailyCircuit && (
                                     <span className="bg-circuit-mini-tag">🔥 3 Phút</span>
+                                  )}
+                                  {sess.difficultyTier && (
+                                    <span className="bg-tier-hist-tag">
+                                      {BRAIN_DIFFICULTY_META_MAP[sess.difficultyTier].icon}{' '}
+                                      {BRAIN_DIFFICULTY_META_MAP[sess.difficultyTier].shortLabel}
+                                    </span>
                                   )}
                                   <span className="bg-lvl-mini-tag">
                                     {m.levelLabelPrefix}

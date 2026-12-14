@@ -6,6 +6,7 @@ import {
   CornerDownLeft,
   Dumbbell,
   Flame,
+  Globe,
   Lightbulb,
   Mountain,
   PieChart,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Swords,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   BrainDrillId,
@@ -24,14 +26,28 @@ import {
   MonkDatabaseSchema,
   MuscleGroupId,
   SIDE_QUEST_GOAL_ID,
+  SparkCaptureSubTab,
+  TranslateLangCode,
+  TranslateSourceLang,
   UtilityToolId,
 } from '../types/models';
 import { MUSCLE_GROUPS_11 } from '../data/fitnessData';
 import { BRAIN_DRILL_IDS, BRAIN_DRILLS_META } from '../services/brainGymEngine';
+import { SPARK_KIND_META } from '../services/sparkCaptureEngine';
 
 export interface QuickCommandTarget {
   id: string;
-  group: 'TAB' | 'MOUNTAIN' | 'STRIKE' | 'OPT_NOTE' | 'BOOK' | 'NOTE' | 'FITNESS' | 'BRAIN';
+  group:
+    | 'TAB'
+    | 'MOUNTAIN'
+    | 'STRIKE'
+    | 'OPT_NOTE'
+    | 'BOOK'
+    | 'NOTE'
+    | 'FITNESS'
+    | 'BRAIN'
+    | 'CAPTURE'
+    | 'TRANSLATE';
   title: string;
   subtitle: string;
   shortcut?: string;
@@ -66,10 +82,16 @@ interface QuickCommandPaletteProps {
     subTab?: BrainSubTab,
     launch?: { mode: 'SINGLE' | 'DAILY_CIRCUIT'; drillId: BrainDrillId }
   ) => void;
+  onOpenCaptureHub?: (subTab?: SparkCaptureSubTab) => void;
+  onOpenTranslateHub?: (pair?: {
+    sourceLang: TranslateSourceLang;
+    targetLang: TranslateLangCode;
+  }) => void;
   onSelectGoal: (goalId: string) => void;
   onEnterFocusStrike: (strike: DailyStrikeTodoEntity) => void;
   onOpenReflectionJournal?: () => void;
   onOpenSleepModal?: () => void;
+  onHardRefreshApp?: () => void;
 }
 
 export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
@@ -82,10 +104,13 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
   onOpenPasswordVault,
   onOpenFitnessHub,
   onOpenBrainGym,
+  onOpenCaptureHub,
+  onOpenTranslateHub,
   onSelectGoal,
   onEnterFocusStrike,
   onOpenReflectionJournal,
   onOpenSleepModal,
+  onHardRefreshApp,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -101,6 +126,18 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
 
   const allItems = useMemo<QuickCommandTarget[]>(() => {
     const items: QuickCommandTarget[] = [
+      ...(onHardRefreshApp
+        ? [
+            {
+              id: 'action-hard-refresh',
+              group: 'TAB' as const,
+              title: '🔄 Làm Mới App & Nạp Phiên Bản Mới Nhất Ngay',
+              subtitle: 'Xóa cache và tải lại giao diện mới nhất ngay lập tức không cần tắt mở lại app',
+              shortcut: 'F5',
+              onSelect: onHardRefreshApp,
+            },
+          ]
+        : []),
       ...(onOpenReflectionJournal
         ? [
             {
@@ -382,8 +419,8 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
             {
               id: 'app-brain-arena',
               group: 'BRAIN' as const,
-              title: '🧠 Luyện Não Khoa Học (MindSharp — Phòng Tập 6 Bài)',
-              subtitle: 'Tính nhẩm siêu tốc, Dual N-Back, Stroop, Chuyển ngữ cảnh, Suy luận Logic & Trí nhớ',
+              title: '🧠 Luyện Não Khoa Học (MindSharp — Phòng Tập 7 Bài & Phá Án Conan)',
+              subtitle: 'Thám tử Conan phá án, Tính nhẩm siêu tốc, Dual N-Back, Stroop, Chuyển ngữ cảnh, Logic & Trí nhớ',
               shortcut: 'Alt+7',
               onSelect: () => onOpenBrainGym('ARENA'),
             },
@@ -419,6 +456,72 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
                 onSelect: () => onOpenBrainGym('ARENA', { mode: 'SINGLE', drillId }),
               };
             }),
+          ]
+        : []),
+      ...(onOpenCaptureHub
+        ? [
+            {
+              id: 'app-capture-stream',
+              group: 'CAPTURE' as const,
+              title: '⚡ Hộp Bắt Sóng — Lưu Nhanh Thay Zalo (SparkStream)',
+              subtitle: 'Dán ảnh Ctrl+V, quăng link Facebook/YouTube, lưu câu chuyện & tư duy trong 2 giây',
+              shortcut: 'Alt+8',
+              onSelect: () => onOpenCaptureHub('STREAM'),
+            },
+            {
+              id: 'app-capture-flashback',
+              group: 'CAPTURE' as const,
+              title: '✨ Hộp Bắt Sóng: Góc Nhớ Lại & Ôn Ngấm',
+              subtitle: 'Đọc lại ngẫu nhiên các ghi chú cũ đắt giá để ngấm thật, không bị trôi như Zalo',
+              onSelect: () => onOpenCaptureHub('FLASHBACK'),
+            },
+            {
+              id: 'app-capture-inbox',
+              group: 'CAPTURE' as const,
+              title: '📥 Hộp Bắt Sóng: Hộp Chờ Dọn (Triage)',
+              subtitle: 'Gắn đúc kết, đánh dấu Đã ngấm hoặc thăng hạng ghi chú mới sang MindVault',
+              onSelect: () => onOpenCaptureHub('INBOX'),
+            },
+          ]
+        : []),
+      ...(onOpenTranslateHub
+        ? [
+            {
+              id: 'app-translate-main',
+              group: 'TRANSLATE' as const,
+              title: '🌐 Dịch Nhanh — Google Dịch 5 Ngôn Ngữ (Trung • Anh • Việt • Nhật • Hàn)',
+              subtitle: 'Dịch tức thì, tự phát hiện ngôn ngữ, Pinyin/Romaji, Từ điển & Nghe phát âm chuẩn',
+              shortcut: 'Alt+9',
+              onSelect: () => onOpenTranslateHub(),
+            },
+            {
+              id: 'app-translate-zh-vi',
+              group: 'TRANSLATE' as const,
+              title: '🇨🇳 Dịch Nhanh: Tiếng Trung → Tiếng Việt (Kèm Pinyin)',
+              subtitle: 'Mở thẳng cặp Trung → Việt để tra từ, câu thoại hoặc đoạn văn',
+              onSelect: () => onOpenTranslateHub({ sourceLang: 'zh-CN', targetLang: 'vi' }),
+            },
+            {
+              id: 'app-translate-en-vi',
+              group: 'TRANSLATE' as const,
+              title: '🇬🇧 Dịch Nhanh: Tiếng Anh → Tiếng Việt',
+              subtitle: 'Mở thẳng cặp Anh → Việt kèm từ điển đa nghĩa & ví dụ',
+              onSelect: () => onOpenTranslateHub({ sourceLang: 'en', targetLang: 'vi' }),
+            },
+            {
+              id: 'app-translate-ja-vi',
+              group: 'TRANSLATE' as const,
+              title: '🇯🇵 Dịch Nhanh: Tiếng Nhật → Tiếng Việt (Kèm Romaji)',
+              subtitle: 'Mở thẳng cặp Nhật → Việt',
+              onSelect: () => onOpenTranslateHub({ sourceLang: 'ja', targetLang: 'vi' }),
+            },
+            {
+              id: 'app-translate-ko-vi',
+              group: 'TRANSLATE' as const,
+              title: '🇰🇷 Dịch Nhanh: Tiếng Hàn → Tiếng Việt (Kèm Phiên âm)',
+              subtitle: 'Mở thẳng cặp Hàn → Việt',
+              onSelect: () => onOpenTranslateHub({ sourceLang: 'ko', targetLang: 'vi' }),
+            },
           ]
         : []),
     ];
@@ -497,6 +600,37 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
       });
     });
 
+    (db.captureHub?.items || []).slice(0, 40).forEach((sp) => {
+      const km = SPARK_KIND_META[sp.kind] || SPARK_KIND_META.MINDSET;
+      const previewTitle = (
+        sp.title ||
+        sp.takeaway ||
+        sp.content.split('\n')[0] ||
+        sp.link?.title ||
+        sp.link?.platformLabel ||
+        'Ghi chú hình ảnh'
+      ).slice(0, 68);
+      items.push({
+        id: `spark-${sp.id}`,
+        group: 'CAPTURE',
+        title: `${km.icon} Bắt Sóng: ${previewTitle}`,
+        subtitle: `${sp.date}${sp.tags.length ? ` • ${sp.tags.map((t) => `#${t}`).join(' ')}` : ''}${
+          sp.link?.domain ? ` • ${sp.link.domain}` : ''
+        }`,
+        onSelect: () => (onOpenCaptureHub ? onOpenCaptureHub('STREAM') : onSelectOuterTab('GOALS_LIST')),
+      });
+    });
+
+    (db.translateHub?.saved || []).slice(0, 30).forEach((tr) => {
+      items.push({
+        id: `tr-saved-${tr.id}`,
+        group: 'TRANSLATE',
+        title: `⭐ Sổ Từ Dịch: ${tr.sourceText.slice(0, 44)} → ${tr.translatedText.slice(0, 44)}`,
+        subtitle: tr.sourceTranslit || tr.targetTranslit || 'Đã lưu trong Dịch Nhanh (Alt+9)',
+        onSelect: () => (onOpenTranslateHub ? onOpenTranslateHub() : onSelectOuterTab('GOALS_LIST')),
+      });
+    });
+
     return items;
   }, [
     db.peakGoals,
@@ -504,15 +638,20 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
     db.books,
     db.optimizationNotes,
     db.notesHub,
+    db.captureHub,
+    db.translateHub,
     onSelectOuterTab,
     onOpenNotesHub,
     onOpenPasswordVault,
     onOpenFitnessHub,
     onOpenBrainGym,
+    onOpenCaptureHub,
+    onOpenTranslateHub,
     onSelectGoal,
     onEnterFocusStrike,
     onOpenReflectionJournal,
     onOpenSleepModal,
+    onHardRefreshApp,
   ]);
 
   const filtered = useMemo(() => {
@@ -536,6 +675,8 @@ export const QuickCommandPalette: React.FC<QuickCommandPaletteProps> = ({
     if (item.group === 'STRIKE') return <Swords size={16} color="#f0c878" />;
     if (item.group === 'FITNESS') return <Dumbbell size={16} color="#FF9F43" />;
     if (item.group === 'BRAIN') return <Brain size={16} color="#38bdf8" />;
+    if (item.group === 'CAPTURE') return <Zap size={16} color="#fbbf24" />;
+    if (item.group === 'TRANSLATE') return <Globe size={16} color="#60a5fa" />;
     if (item.group === 'BOOK' || item.id === 'tab-reading') return <BookOpen size={16} color="#7DBFA8" />;
     if (item.group === 'OPT_NOTE') return <Lightbulb size={16} color="#ffca28" />;
     if (item.id === 'tab-audit') return <PieChart size={16} color="#4dd0e1" />;

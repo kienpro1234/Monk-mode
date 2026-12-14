@@ -199,6 +199,23 @@ async function enforceProcessWhitelist() {
   }
 }
 
+async function hardReloadMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, error: 'Window unavailable' };
+  }
+  try {
+    await mainWindow.webContents.session.clearCache();
+  } catch {
+    // Ignore session cache clear errors
+  }
+  try {
+    mainWindow.webContents.reloadIgnoringCache();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
 function createMainWindow() {
   ensureDataDir();
 
@@ -216,6 +233,18 @@ function createMainWindow() {
       nodeIntegration: false,
       backgroundThrottling: false,
     },
+  });
+
+  // Native F5 / Ctrl+R / Ctrl+Shift+R Hard Refresh (works even with autoHideMenuBar: true!)
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const keyLower = String(input.key || '').toLowerCase();
+    const isF5 = keyLower === 'f5';
+    const isCtrlR = (input.control || input.meta) && !input.alt && keyLower === 'r';
+    if (isF5 || isCtrlR) {
+      event.preventDefault();
+      void hardReloadMainWindow();
+    }
   });
 
   const serverUrl = process.env.LEN_NUI_SERVER_URL || process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173';
@@ -508,6 +537,10 @@ ipcMain.handle('os:export-scroll-pdf', async (_event, { htmlContent, defaultFile
     pdfWin.destroy();
     return { ok: false, error: String(err) };
   }
+});
+
+ipcMain.handle('os:hard-reload', async () => {
+  return await hardReloadMainWindow();
 });
 
 ipcMain.handle('os:force-quit-dev', async () => {

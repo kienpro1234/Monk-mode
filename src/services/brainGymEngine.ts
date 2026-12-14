@@ -3,6 +3,7 @@
 // Switch Cost analytics, 5-Pillar Radar scores & neuroscience curriculum.
 
 import type {
+  BrainDifficultyTier,
   BrainDrillId,
   BrainDrillProgress,
   BrainHubData,
@@ -10,9 +11,17 @@ import type {
   BrainTrainingSessionRecord,
 } from '../types/models';
 import { shiftDateStr } from './mountainLaws';
+export {
+  DETECTIVE_CATEGORY_META,
+  HANDCRAFTED_DETECTIVE_CASES,
+  generateDetectiveCaseDeck,
+  type DetectiveCaseCategory,
+  type DetectiveCaseQuestion,
+  type DetectiveClueCard,
+} from '../data/detectiveCasesData';
 
 /* =========================================================================
-   1. METADATA: 6 BÀI TẬP KHOA HỌC & 5 TRỤ CỘT NÃO BỘ
+   1. METADATA: 7 BÀI TẬP KHOA HỌC & 5 TRỤ CỘT NÃO BỘ
    ========================================================================= */
 
 export interface BrainDrillMeta {
@@ -33,6 +42,7 @@ export interface BrainDrillMeta {
 }
 
 export const BRAIN_DRILL_IDS: BrainDrillId[] = [
+  'DETECTIVE_CASE',
   'SPEED_MATH',
   'DUAL_N_BACK',
   'STROOP_SWITCH',
@@ -42,6 +52,22 @@ export const BRAIN_DRILL_IDS: BrainDrillId[] = [
 ];
 
 export const BRAIN_DRILLS_META: Record<BrainDrillId, BrainDrillMeta> = {
+  DETECTIVE_CASE: {
+    id: 'DETECTIVE_CASE',
+    title: 'Thám Tử Conan — Phá Án & Suy Luận',
+    shortTitle: 'Phá Án Conan',
+    subtitle: 'Soi kẽ hở lời khai, phá bằng chứng ngoại phạm, giải mật mã hấp hối & hiện trường kín',
+    icon: '🕵️',
+    accentHex: '#fbbf24',
+    pillar: 'LOGIC',
+    secondaryPillar: 'AGILITY',
+    defaultDurationSecs: 180,
+    maxLevel: 10,
+    levelLabelPrefix: 'Cấp ',
+    scienceRef: 'Abductive & Deductive Investigative Reasoning (Conan Method)',
+    benefit: 'Rèn mắt quan sát chi tiết nhỏ, phát hiện mâu thuẫn cực nhanh và lập luận sắc bén như thám tử',
+    controlsHint: 'Đọc hồ sơ & 4 thẻ manh mối • Phím 1-4 chọn đáp án • Bấm Kính Lúp 🔍 nếu cần gợi ý',
+  },
   SPEED_MATH: {
     id: 'SPEED_MATH',
     title: 'Tính Nhẩm Siêu Tốc',
@@ -203,6 +229,445 @@ export const DAILY_CIRCUIT_STAGES: Array<{
 ];
 
 /* =========================================================================
+   1B. PHÂN CẤP ĐỘ KHÓ & TỐC ĐỘ (DỄ • VỪA • KHÓ) CHO MỌI TRÒ CHƠI
+   ========================================================================= */
+
+export interface BrainDifficultyTierMeta {
+  id: BrainDifficultyTier;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  color: string;
+  tagline: string;
+}
+
+export const BRAIN_DIFFICULTY_TIERS: BrainDifficultyTierMeta[] = [
+  {
+    id: 'EASY',
+    label: 'Dễ — Làm quen',
+    shortLabel: 'Dễ',
+    icon: '🟢',
+    color: '#22c55e',
+    tagline: 'Tốc độ chậm rãi, ít bẫy đổi luật — lý tưởng cho người mới bắt nhịp',
+  },
+  {
+    id: 'MEDIUM',
+    label: 'Vừa — Tiêu chuẩn',
+    shortLabel: 'Vừa',
+    icon: '🟡',
+    color: '#f59e0b',
+    tagline: 'Nhịp độ chuẩn khoa học, cân bằng giữa tốc độ và độ chính xác',
+  },
+  {
+    id: 'HARD',
+    label: 'Khó — Cao thủ',
+    shortLabel: 'Khó',
+    icon: '🔴',
+    color: '#f43f5e',
+    tagline: 'Tốc độ cực nhanh, đổi luật liên tục & bài toán đa tầng thử thách tối đa',
+  },
+];
+
+export const BRAIN_DIFFICULTY_META_MAP: Record<BrainDifficultyTier, BrainDifficultyTierMeta> = {
+  EASY: BRAIN_DIFFICULTY_TIERS[0],
+  MEDIUM: BRAIN_DIFFICULTY_TIERS[1],
+  HARD: BRAIN_DIFFICULTY_TIERS[2],
+};
+
+export interface BrainDrillTuning {
+  tier: BrainDifficultyTier;
+  effectiveLevel: number;
+  durationSecs: number;
+  nBackLevel: number;
+  nBackStepMs: number;
+  nBackLitMs: number;
+  nBackTotalTrials: number;
+  stroopForceSingleRule: boolean;
+  taskSwitchProb: number;
+  memoryFlashScale: number;
+  memorySpanOffset: number;
+  scoreMultiplier: number;
+  summaryLine: string;
+}
+
+export function getBrainDrillTuning(
+  drillId: BrainDrillId,
+  tier: BrainDifficultyTier,
+  storedLevel: number
+): BrainDrillTuning {
+  const maxLvl = BRAIN_DRILLS_META[drillId].maxLevel;
+  const clamped = Math.max(1, Math.min(maxLvl, Math.round(storedLevel || 1)));
+
+  if (drillId === 'DUAL_N_BACK') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: 1,
+        durationSecs: 60,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.3,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 0.9,
+        summaryLine: 'N = 1 • 4.2 giây/lượt • 14 lượt (Chậm rãi dễ làm quen)',
+      };
+    }
+    if (tier === 'HARD') {
+      const nHard = Math.min(5, Math.max(3, clamped));
+      return {
+        tier,
+        effectiveLevel: nHard,
+        durationSecs: 65,
+        nBackLevel: nHard,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 20 + nHard,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.65,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 1.35,
+        summaryLine: `N = ${nHard} • 2.1 giây/lượt • ${20 + nHard} lượt (Tốc độ cao)`,
+      };
+    }
+    const nMed = Math.min(5, Math.max(2, clamped));
+    return {
+      tier,
+      effectiveLevel: nMed,
+      durationSecs: 75,
+      nBackLevel: nMed,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 16 + nMed,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: `N = ${nMed} • 3.0 giây/lượt • ${16 + nMed} lượt (Chuẩn khoa học)`,
+    };
+  }
+
+  if (drillId === 'SPEED_MATH') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: Math.min(2, clamped),
+        durationSecs: 90,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.3,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 0.9,
+        summaryLine: '90 giây • Phép cộng/trừ & nhân cơ bản (Không áp lực)',
+      };
+    }
+    if (tier === 'HARD') {
+      const lvl = Math.min(10, Math.max(6, clamped + 3));
+      return {
+        tier,
+        effectiveLevel: lvl,
+        durationSecs: 60,
+        nBackLevel: 3,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 22,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.65,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 1.35,
+        summaryLine: `60 giây • Lv.${lvl} (Nhân 2×2, phần trăm, chiết khấu & tìm ẩn)`,
+      };
+    }
+    const lvl = Math.min(10, Math.max(2, clamped));
+    return {
+      tier,
+      effectiveLevel: lvl,
+      durationSecs: 60,
+      nBackLevel: 2,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 18,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: `60 giây • Lv.${lvl} (Cân bằng tốc độ & độ khó thích nghi)`,
+    };
+  }
+
+  if (drillId === 'STROOP_SWITCH') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: 1,
+        durationSecs: 90,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: true,
+        taskSwitchProb: 0.25,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 0.9,
+        summaryLine: '90 giây • Chỉ 1 luật CHỌN MÀU MỰC (Không đột ngột đổi luật)',
+      };
+    }
+    if (tier === 'HARD') {
+      return {
+        tier,
+        effectiveLevel: Math.min(10, Math.max(7, clamped + 3)),
+        durationSecs: 60,
+        nBackLevel: 3,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 22,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.68,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 1.35,
+        summaryLine: '60 giây • Đổi luật Màu Mực ↔ Nghĩa Từ liên tục (68% đảo luật)',
+      };
+    }
+    return {
+      tier,
+      effectiveLevel: Math.min(10, Math.max(3, clamped)),
+      durationSecs: 60,
+      nBackLevel: 2,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 18,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: '60 giây • Xen kẽ luật Màu Mực & Nghĩa Từ mức vừa phải',
+    };
+  }
+
+  if (drillId === 'TASK_SWITCH') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: 1,
+        durationSecs: 90,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.25,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 0.9,
+        summaryLine: '90 giây • 2 luật đơn giản (So với 5 / Nguyên âm), giữ nhịp 3-4 lượt mới đổi khung',
+      };
+    }
+    if (tier === 'HARD') {
+      return {
+        tier,
+        effectiveLevel: Math.min(10, Math.max(7, clamped + 3)),
+        durationSecs: 60,
+        nBackLevel: 3,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 22,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.68,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 1.35,
+        summaryLine: '60 giây • Trộn cả 3 luật (So 5 • Chẵn/Lẻ • Nguyên âm), đổi khung liên tục!',
+      };
+    }
+    return {
+      tier,
+      effectiveLevel: Math.min(10, Math.max(3, clamped)),
+      durationSecs: 60,
+      nBackLevel: 2,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 18,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: '60 giây • 2 khung Số & Chữ đổi trục cân bằng (~50% mỗi lượt)',
+    };
+  }
+
+  if (drillId === 'MEMORY_SPAN') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: 1,
+        durationSecs: 120,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.25,
+        memoryFlashScale: 1.55,
+        memorySpanOffset: -1,
+        scoreMultiplier: 0.9,
+        summaryLine: '6 vòng • Lưới 3×3 (3 ô, sáng lâu 2.6s) & Đảo ngược 3–4 chữ số (hiện 3.2s)',
+      };
+    }
+    if (tier === 'HARD') {
+      const lvl = Math.min(10, Math.max(6, clamped + 3));
+      return {
+        tier,
+        effectiveLevel: lvl,
+        durationSecs: 90,
+        nBackLevel: 3,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 22,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.68,
+        memoryFlashScale: 0.8,
+        memorySpanOffset: 1,
+        scoreMultiplier: 1.35,
+        summaryLine: '6 vòng • Lưới 4×4–5×5 (chớp nhanh 1.0s) & Đảo ngược 6–8 chữ số!',
+      };
+    }
+    return {
+      tier,
+      effectiveLevel: Math.min(10, Math.max(2, clamped)),
+      durationSecs: 90,
+      nBackLevel: 2,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 18,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1.05,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: '6 vòng • Lưới 3×3–4×4 (sáng 1.7s) & Đảo ngược 4–6 chữ số (hiện 2.6s)',
+    };
+  }
+
+  if (drillId === 'DETECTIVE_CASE') {
+    if (tier === 'EASY') {
+      return {
+        tier,
+        effectiveLevel: 1,
+        durationSecs: 180,
+        nBackLevel: 1,
+        nBackStepMs: 4200,
+        nBackLitMs: 1500,
+        nBackTotalTrials: 14,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.25,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 0.9,
+        summaryLine: '5 vụ án • Ưu tiên vụ ★ Cơ bản dễ bắt kẽ hở • Không giới hạn giờ đọc',
+      };
+    }
+    if (tier === 'HARD') {
+      return {
+        tier,
+        effectiveLevel: Math.min(10, Math.max(6, clamped + 2)),
+        durationSecs: 180,
+        nBackLevel: 3,
+        nBackStepMs: 2150,
+        nBackLitMs: 720,
+        nBackTotalTrials: 22,
+        stroopForceSingleRule: false,
+        taskSwitchProb: 0.68,
+        memoryFlashScale: 1,
+        memorySpanOffset: 0,
+        scoreMultiplier: 1.35,
+        summaryLine: '5 vụ án • Ưu tiên vụ ★★★ Đẳng cấp Conan & mật mã nâng cao!',
+      };
+    }
+    return {
+      tier,
+      effectiveLevel: clamped,
+      durationSecs: 180,
+      nBackLevel: 2,
+      nBackStepMs: 3000,
+      nBackLitMs: 1050,
+      nBackTotalTrials: 18,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.5,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.0,
+      summaryLine: '5 vụ án • Trộn đều đủ 5 thể loại trinh thám (★ đến ★★★)',
+    };
+  }
+
+  // LOGIC_MATRIX
+  if (tier === 'EASY') {
+    return {
+      tier,
+      effectiveLevel: 1,
+      durationSecs: 120,
+      nBackLevel: 1,
+      nBackStepMs: 4200,
+      nBackLitMs: 1500,
+      nBackTotalTrials: 14,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.25,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 0.9,
+      summaryLine: '120 giây • Dãy số, ma trận 3×3 & xếp thứ tự cơ bản, dư dả thời gian nghĩ',
+    };
+  }
+  if (tier === 'HARD') {
+    return {
+      tier,
+      effectiveLevel: Math.min(10, Math.max(6, clamped + 3)),
+      durationSecs: 75,
+      nBackLevel: 3,
+      nBackStepMs: 2150,
+      nBackLitMs: 720,
+      nBackTotalTrials: 22,
+      stroopForceSingleRule: false,
+      taskSwitchProb: 0.68,
+      memoryFlashScale: 1,
+      memorySpanOffset: 0,
+      scoreMultiplier: 1.35,
+      summaryLine: '75 giây • Dãy đan xen, bẫy tỷ lệ & suy luận tốc độ cao!',
+    };
+  }
+  return {
+    tier,
+    effectiveLevel: Math.min(10, Math.max(2, clamped)),
+    durationSecs: 90,
+    nBackLevel: 2,
+    nBackStepMs: 3000,
+    nBackLitMs: 1050,
+    nBackTotalTrials: 18,
+    stroopForceSingleRule: false,
+    taskSwitchProb: 0.5,
+    memoryFlashScale: 1,
+    memorySpanOffset: 0,
+    scoreMultiplier: 1.0,
+    summaryLine: '90 giây • Đủ 5 họ câu hỏi Logic chuẩn + dừng giờ khi xem giải thích',
+  };
+}
+
+/* =========================================================================
    2. DEFAULT & NORMALIZATION
    ========================================================================= */
 
@@ -222,6 +687,7 @@ export function createDefaultDrillProgress(drillId: BrainDrillId): BrainDrillPro
 export function createDefaultBrainHubData(): BrainHubData {
   return {
     drillProgress: {
+      DETECTIVE_CASE: createDefaultDrillProgress('DETECTIVE_CASE'),
       SPEED_MATH: createDefaultDrillProgress('SPEED_MATH'),
       DUAL_N_BACK: createDefaultDrillProgress('DUAL_N_BACK'),
       STROOP_SWITCH: createDefaultDrillProgress('STROOP_SWITCH'),
@@ -234,7 +700,10 @@ export function createDefaultBrainHubData(): BrainHubData {
     dailyCircuitCompletedDates: [],
     soundEnabled: true,
     mathInputMode: 'CHOICE',
+    difficultyTier: 'EASY',
     autoSyncToMonkAudit: true,
+    skippedBriefingDrills: [],
+    solvedDetectiveCaseIds: [],
   };
 }
 
@@ -281,7 +750,19 @@ export function normalizeBrainHubData(raw?: Partial<BrainHubData> | null): Brain
       : [],
     soundEnabled: raw.soundEnabled !== false,
     mathInputMode: raw.mathInputMode === 'TYPING' ? 'TYPING' : 'CHOICE',
+    difficultyTier:
+      raw.difficultyTier === 'EASY' || raw.difficultyTier === 'MEDIUM' || raw.difficultyTier === 'HARD'
+        ? raw.difficultyTier
+        : sessions.length === 0
+        ? 'EASY'
+        : 'MEDIUM',
     autoSyncToMonkAudit: raw.autoSyncToMonkAudit !== false,
+    skippedBriefingDrills: Array.isArray(raw.skippedBriefingDrills)
+      ? raw.skippedBriefingDrills.filter((id): id is BrainDrillId => BRAIN_DRILL_IDS.includes(id as BrainDrillId))
+      : [],
+    solvedDetectiveCaseIds: Array.isArray(raw.solvedDetectiveCaseIds)
+      ? Array.from(new Set(raw.solvedDetectiveCaseIds.filter((s) => typeof s === 'string'))).slice(0, 300)
+      : [],
   };
 }
 
@@ -731,15 +1212,18 @@ export interface StroopSwitchQuestion {
 
 export function generateStroopSwitchQuestion(
   levelInput: number,
-  prevRule?: StroopRule
+  prevRule?: StroopRule,
+  options?: { forceSingleRule?: boolean; switchProbOverride?: number }
 ): StroopSwitchQuestion {
   const level = Math.max(1, Math.min(10, Math.round(levelInput || 1)));
   let rule: StroopRule = 'INK_COLOR';
 
-  if (level <= 2) {
+  if (options?.forceSingleRule) {
+    rule = 'INK_COLOR';
+  } else if (level <= 2) {
     rule = Math.random() < 0.85 ? 'INK_COLOR' : 'WORD_MEANING';
   } else {
-    const switchProb = level >= 6 ? 0.62 : 0.5;
+    const switchProb = options?.switchProbOverride ?? (level >= 6 ? 0.62 : 0.5);
     if (prevRule) {
       rule = Math.random() < switchProb ? (prevRule === 'INK_COLOR' ? 'WORD_MEANING' : 'INK_COLOR') : prevRule;
     } else {
@@ -790,7 +1274,8 @@ const TS_NUMBERS = [1, 2, 3, 4, 6, 7, 8, 9] as const;
 
 export function generateTaskSwitchTrial(
   levelInput: number,
-  prevRule?: TaskSwitchRule
+  prevRule?: TaskSwitchRule,
+  options?: { switchProbOverride?: number }
 ): TaskSwitchTrial {
   const level = Math.max(1, Math.min(10, Math.round(levelInput || 1)));
   const pool: TaskSwitchRule[] =
@@ -801,7 +1286,7 @@ export function generateTaskSwitchTrial(
       : ['NUMBER_SIZE', 'LETTER_VOWEL'];
 
   let rule: TaskSwitchRule;
-  const switchProb = level >= 6 ? 0.62 : 0.52;
+  const switchProb = options?.switchProbOverride ?? (level >= 6 ? 0.62 : 0.52);
   if (prevRule && pool.includes(prevRule)) {
     if (Math.random() < switchProb) {
       rule = pickOne(pool.filter((r) => r !== prevRule));
@@ -1252,22 +1737,29 @@ export type MemorySpanChallenge = SpatialMemoryChallenge | ReverseDigitChallenge
 
 export function generateMemorySpanChallenge(
   levelInput: number,
-  forcedMode?: MemoryChallengeMode
+  forcedMode?: MemoryChallengeMode,
+  options?: { flashScale?: number; spanOffset?: number }
 ): MemorySpanChallenge {
   const level = Math.max(1, Math.min(10, Math.round(levelInput || 1)));
+  const flashScale = options?.flashScale ?? 1;
+  const spanOffset = options?.spanOffset ?? 0;
   const mode: MemoryChallengeMode = forcedMode || (Math.random() < 0.55 ? 'SPATIAL' : 'REVERSE_DIGITS');
   const id = `ms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   if (mode === 'SPATIAL') {
     const gridSize = level <= 2 ? 3 : level <= 6 ? 4 : 5;
     const totalCells = gridSize * gridSize;
-    const targetCount = Math.min(
-      Math.floor(totalCells * 0.52),
-      level <= 2 ? 3 + (level - 1) : level <= 6 ? 4 + (level - 2) : 6 + (level - 6)
+    const targetCount = Math.max(
+      3,
+      Math.min(
+        Math.floor(totalCells * 0.52),
+        (level <= 2 ? 3 + (level - 1) : level <= 6 ? 4 + (level - 2) : 6 + (level - 6)) + spanOffset
+      )
     );
     const allCells = Array.from({ length: totalCells }, (_, i) => i);
     const targets = shuffleArray(allCells).slice(0, targetCount).sort((a, b) => a - b);
-    const flashMs = Math.max(1100, 1750 - level * 55);
+    const baseFlashMs = Math.max(1100, 1750 - level * 55);
+    const flashMs = Math.round(Math.max(950, baseFlashMs * flashScale));
     return {
       id,
       mode: 'SPATIAL',
@@ -1277,8 +1769,8 @@ export function generateMemorySpanChallenge(
     };
   }
 
-  // Reverse Digit Span: 4..8 digits
-  const spanLen = Math.min(8, Math.max(4, 3 + Math.ceil(level * 0.55)));
+  // Reverse Digit Span: 3..8 digits (starts gentler at 3-4 digits on EASY!)
+  const spanLen = Math.min(8, Math.max(3, 3 + Math.ceil(level * 0.55) + spanOffset));
   const digitsArr: number[] = [];
   for (let i = 0; i < spanLen; i++) {
     let d = randInt(0, 9);
@@ -1289,12 +1781,13 @@ export function generateMemorySpanChallenge(
     digitsArr.push(d);
   }
   const digits = digitsArr.join('');
+  const baseShowMs = Math.max(1800, spanLen * 580);
   return {
     id,
     mode: 'REVERSE_DIGITS',
     digits,
     reversedAnswer: digitsArr.slice().reverse().join(''),
-    showMs: Math.max(1800, spanLen * 560),
+    showMs: Math.round(Math.max(1600, baseShowMs * flashScale)),
   };
 }
 
@@ -1336,7 +1829,14 @@ export function evaluateAdaptiveLevelChange(
     };
   }
 
-  const minTrials = drillId === 'MEMORY_SPAN' ? 3 : drillId === 'LOGIC_MATRIX' ? 4 : 8;
+  const minTrials =
+    drillId === 'MEMORY_SPAN'
+      ? 3
+      : drillId === 'DETECTIVE_CASE'
+      ? 3
+      : drillId === 'LOGIC_MATRIX'
+      ? 4
+      : 8;
   if (totalCount < minTrials) {
     return { nextLevel: currentLevel, delta: 0, reason: 'Hoàn thành thêm câu để hệ thống đánh giá thăng cấp.' };
   }
@@ -1346,13 +1846,19 @@ export function evaluateAdaptiveLevelChange(
       ? 5200
       : drillId === 'STROOP_SWITCH' || drillId === 'TASK_SWITCH'
       ? 1850
+      : drillId === 'DETECTIVE_CASE'
+      ? 45000
       : 16000;
 
-  if (accuracyPct >= 85 && (avgReactionMs <= speedCeilingMs || drillId === 'MEMORY_SPAN') && currentLevel < maxLvl) {
+  if (
+    accuracyPct >= (drillId === 'DETECTIVE_CASE' ? 80 : 85) &&
+    (avgReactionMs <= speedCeilingMs || drillId === 'MEMORY_SPAN' || drillId === 'DETECTIVE_CASE') &&
+    currentLevel < maxLvl
+  ) {
     return {
       nextLevel: currentLevel + 1,
       delta: 1,
-      reason: `Xuất sắc (${accuracyPct}% • ${Math.round(avgReactionMs)}ms) — Mở khóa Lv.${currentLevel + 1}!`,
+      reason: `Xuất sắc (${accuracyPct}%${avgReactionMs > 0 ? ` • ${Math.round(avgReactionMs / (drillId === 'DETECTIVE_CASE' ? 1000 : 1))}${drillId === 'DETECTIVE_CASE' ? 's/vụ' : 'ms'}` : ''}) — Mở khóa ${BRAIN_DRILLS_META[drillId].levelLabelPrefix}${currentLevel + 1}!`,
     };
   }
   if (accuracyPct < 55 && currentLevel > 1) {
@@ -1372,6 +1878,7 @@ export function evaluateAdaptiveLevelChange(
 export interface RecordBrainSessionInput {
   date: string;
   drillId: BrainDrillId;
+  difficultyTier?: BrainDifficultyTier;
   isDailyCircuit?: boolean;
   durationSecs: number;
   score: number;
@@ -1382,6 +1889,7 @@ export interface RecordBrainSessionInput {
   totalCount: number;
   maxCombo: number;
   markDailyCircuitComplete?: boolean;
+  newlySolvedCaseIds?: string[];
 }
 
 export function recordBrainSession(
@@ -1409,6 +1917,7 @@ export function recordBrainSession(
     id: `br-${now}-${Math.random().toString(36).slice(2, 6)}`,
     date: input.date,
     drillId: input.drillId,
+    difficultyTier: input.difficultyTier,
     isDailyCircuit: input.isDailyCircuit,
     durationSecs: Math.max(1, Math.round(input.durationSecs)),
     score: Math.max(0, Math.round(input.score)),
@@ -1459,6 +1968,11 @@ export function recordBrainSession(
       ? [input.date, ...prevData.dailyCircuitCompletedDates]
       : prevData.dailyCircuitCompletedDates;
 
+  const nextSolvedCases =
+    Array.isArray(input.newlySolvedCaseIds) && input.newlySolvedCaseIds.length > 0
+      ? Array.from(new Set([...(prevData.solvedDetectiveCaseIds || []), ...input.newlySolvedCaseIds])).slice(0, 300)
+      : prevData.solvedDetectiveCaseIds || [];
+
   const nextData: BrainHubData = {
     ...prevData,
     drillProgress: {
@@ -1467,6 +1981,7 @@ export function recordBrainSession(
     },
     sessions: [sessionRecord, ...prevData.sessions].slice(0, 600),
     dailyCircuitCompletedDates: nextCircuitDates,
+    solvedDetectiveCaseIds: nextSolvedCases,
   };
 
   return {
@@ -1515,6 +2030,7 @@ function computeDrillMasteryScore(drillId: BrainDrillId, data: BrainHubData): nu
 }
 
 export function computeBrainProfileStats(data: BrainHubData, todayStr: string): BrainProfileStats {
+  const detectiveScore = computeDrillMasteryScore('DETECTIVE_CASE', data);
   const mathScore = computeDrillMasteryScore('SPEED_MATH', data);
   const nbackScore = computeDrillMasteryScore('DUAL_N_BACK', data);
   const stroopScore = computeDrillMasteryScore('STROOP_SWITCH', data);
@@ -1526,8 +2042,8 @@ export function computeBrainProfileStats(data: BrainHubData, todayStr: string): 
     ARITHMETIC: mathScore,
     WORKING_MEMORY: Math.round(nbackScore * 0.65 + memoryScore * 0.35),
     INHIBITION: stroopScore,
-    LOGIC: logicScore,
-    AGILITY: Math.round(switchScore * 0.7 + memoryScore * 0.3),
+    LOGIC: Math.round(logicScore * 0.5 + detectiveScore * 0.5),
+    AGILITY: Math.round(switchScore * 0.58 + memoryScore * 0.22 + detectiveScore * 0.2),
   };
 
   const avgPillar =
@@ -1619,7 +2135,10 @@ export function computeBrainProfileStats(data: BrainHubData, todayStr: string): 
         ? 'DUAL_N_BACK'
         : 'MEMORY_SPAN',
     INHIBITION: 'STROOP_SWITCH',
-    LOGIC: 'LOGIC_MATRIX',
+    LOGIC:
+      data.drillProgress.DETECTIVE_CASE.sessionsCount <= data.drillProgress.LOGIC_MATRIX.sessionsCount
+        ? 'DETECTIVE_CASE'
+        : 'LOGIC_MATRIX',
     AGILITY: 'TASK_SWITCH',
   };
 
@@ -1763,3 +2282,197 @@ export const BRAIN_SCIENCE_PROTOCOLS: BrainScienceProtocol[] = [
       'Kết hợp Mini-App #6 (tập thể dục bơm BDNF tăng sinh tế bào thần kinh) + Mini-App #1 (ngủ đúng giờ) + 1 ván Luyện Não 3 phút thay cho lướt điện thoại lúc rảnh!',
   },
 ];
+
+/* =========================================================================
+   12. HƯỚNG DẪN LUẬT CHƠI & VÍ DỤ TRỰC QUAN CHI TIẾT CHO CẢ 7 TRÒ CHƠI
+   ========================================================================= */
+
+export interface BrainDrillGuide {
+  headline: string;
+  formatTag: string;
+  steps: string[];
+  exampleTitle: string;
+  exampleLines: string[];
+  exampleVerdict: string;
+  proTip: string;
+  keys: Array<{ key: string; action: string }>;
+}
+
+export const BRAIN_DRILL_GUIDES: Record<BrainDrillId, BrainDrillGuide> = {
+  DETECTIVE_CASE: {
+    headline: 'Nhập vai thám tử như Conan: đọc hồ sơ ngắn, soi ra đúng 1 kẽ hở mâu thuẫn để phá án!',
+    formatTag: '5 Vụ Án / Phiên • Không cắt ngang khi đang đọc • Tính tốc độ phá án TB',
+    steps: [
+      'Đọc kỹ bối cảnh hiện trường (chú ý mốc giờ, thời tiết, địa điểm, vật chứng).',
+      'Soi từng thẻ Lời Khai & Vật Chứng — bạn có thể bấm 📌 đánh dấu thẻ nghi ngờ hoặc bấm 🔍 Kính Lúp Conan để xem gợi ý nếu bí.',
+      'Chọn kết luận phá án (phím 1–4). Sau mỗi vụ, màn "Sự thật chỉ có một!" sẽ giải thích từng bước lập luận để não bạn ngày càng nhạy bén.',
+    ],
+    exampleTitle: 'Ví dụ kiểu Conan (3 giây nhận ra ngay):',
+    exampleLines: [
+      '• Bối cảnh: Trời mưa lớn suốt từ 19:00 đến 21:30.',
+      '• Nghi phạm Lan khai: "21:20 tôi vừa đi bộ ngoài đường về, chiếc ô của tôi ở ngoài sảnh."',
+      '• Vật chứng: Chiếc ô của Lan khô ráo hoàn toàn, nền gạch không 1 giọt nước.',
+    ],
+    exampleVerdict: '⇒ Mâu thuẫn vật lý: Nếu vừa đi mưa về thì ô không thể khô → Lan nói dối!',
+    proTip: 'Luôn soi 4 bẫy kinh điển của Conan: (1) Lỡ miệng biết chi tiết cảnh sát chưa công bố, (2) Vật lý/nhiệt độ/đá tan, (3) Mốc giờ & quãng đường, (4) Mật mã bàn phím/chữ cái.',
+    keys: [
+      { key: '1 - 4', action: 'Chọn đáp án phá án' },
+      { key: 'H', action: 'Bật Kính Lúp gợi ý' },
+      { key: 'Space / Enter', action: 'Sang vụ án tiếp theo' },
+      { key: 'P', action: 'Tạm dừng' },
+    ],
+  },
+  SPEED_MATH: {
+    headline: 'Nảy số cực nhanh trong 60 giây — chọn đáp án hoặc gõ trực tiếp con số kết quả!',
+    formatTag: '60 Giây / Phiên • Tự tăng cấp Lv.1 → Lv.10 • Có 2 chế độ nhập',
+    steps: [
+      'Một phép tính hiện ra giữa màn hình (cộng/trừ, nhân/chia, tìm ẩn X hoặc phần trăm thực tế).',
+      'Ở chế độ "4 đáp án": bấm phím 1, 2, 3, 4 thật nhanh. Ở chế độ "Gõ trực tiếp (Hardcore)": gõ thẳng kết quả — vừa gõ đúng là tự động chấm điểm ngay!',
+      'Trả lời đúng liên tiếp để nhân điểm Combo 🔥. Câu nào sai sẽ hiện ngay công thức tách số để bạn học mẹo tính nhẩm.',
+    ],
+    exampleTitle: 'Ví dụ mẹo tính nhẩm từ trái sang phải:',
+    exampleLines: [
+      '• Đề bài: 48 + 37 = ?',
+      '• Đừng đặt tính ngược từ phải! Tách nhẩm: (48 + 30) = 78, rồi + 7 = 85.',
+    ],
+    exampleVerdict: '⇒ Bấm phím tương ứng với 85 (hoặc gõ thẳng 85) trong chưa đầy 1.5 giây!',
+    proTip: 'Đừng đoán bừa! Thà chậm hơn 0.3 giây để đạt ≥85% chính xác, hệ thống sẽ mở khóa cấp cao hơn và giúp não hình thành phản xạ đúng.',
+    keys: [
+      { key: '1 - 4', action: 'Chọn nhanh 1 trong 4 đáp án' },
+      { key: '0 - 9', action: 'Gõ số trực tiếp (chế độ Hardcore)' },
+      { key: 'P', action: 'Tạm dừng / Xem lại luật' },
+      { key: 'Esc', action: 'Thoát về Phòng Tập' },
+    ],
+  },
+  DUAL_N_BACK: {
+    headline: 'Bài tập "khó nhưng cực đỉnh" để tăng RAM não bộ: nhớ đồng thời Vị trí ô sáng VÀ Chữ cái cách đây N lượt!',
+    formatTag: '20 Lượt / Phiên • Chuẩn khoa học Jaeggi (PNAS) • Tự chỉnh N=1..5',
+    steps: [
+      'Mỗi 2.7 giây, 1 ô trên lưới 3×3 sáng lên ĐỒNG THỜI 1 chữ cái (kèm nốt nhạc riêng) hiện ra bên phải.',
+      'Ở N lượt ĐẦU TIÊN (VD: 2 lượt đầu nếu đang ở N=2): bạn CHỈ CẦN NHÌN & NHỚ, chưa cần bấm gì cả.',
+      'Từ lượt tiếp theo trở đi, so sánh lượt HIỆN TẠI với đúng lượt cách đây N bước: trùng VỊ TRÍ ô thì bấm A, trùng CHỮ CÁI thì bấm L, trùng cả 2 thì bấm CẢ A VÀ L!',
+    ],
+    exampleTitle: 'Ví dụ dễ hiểu cho mức N = 2 (so với 2 bước trước):',
+    exampleLines: [
+      '• Lượt 1: Ô Góc Trái Trên sáng + Chữ "K"  (Chỉ nhớ)',
+      '• Lượt 2: Ô Giữa sáng + Chữ "R"  (Chỉ nhớ)',
+      '• Lượt 3: Ô Góc Trái Trên sáng + Chữ "T" → So với Lượt 1: TRÙNG VỊ TRÍ Góc Trái Trên!',
+    ],
+    exampleVerdict: '⇒ Ở Lượt 3: Bấm phím A (Trùng Vị Trí). Không bấm L vì "T" ≠ "K"!',
+    proTip: 'Nếu mới chơi lần đầu thấy căng đầu là HOÀN TOÀN BÌNH THƯỜNG — đó chính là tín hiệu RAM não bộ đang giãn nở! Bạn có thể chọn bắt đầu từ N=1 ngay bên dưới để làm quen trước.',
+    keys: [
+      { key: 'A', action: 'Báo TRÙNG VỊ TRÍ cách N bước' },
+      { key: 'L', action: 'Báo TRÙNG ÂM / CHỮ cách N bước' },
+      { key: 'P', action: 'Tạm dừng đồng hồ' },
+      { key: 'Esc', action: 'Thoát' },
+    ],
+  },
+  STROOP_SWITCH: {
+    headline: 'Đừng để mắt bị lừa! Chống lại phản xạ đọc chữ tự động và thích ứng khi luật đổi đột ngột!',
+    formatTag: '60 Giây / Phiên • Đo tốc độ ức chế nhiễu (ms)',
+    steps: [
+      'NHÌN THANH LUẬT TRÊN CÙNG TRƯỚC: nó sẽ báo "🎨 CHỌN MÀU MỰC" hoặc "📝 CHỌN NGHĨA TỪ".',
+      'Khi thấy nhãn đỏ "⚡ ĐỔI LUẬT!", hãy lập tức chuyển cách nhìn — đây là lúc não dễ bấm nhầm theo quán tính nhất!',
+      'Bấm phím 1-4 (hoặc A/S/D/F) tương ứng với màu đúng theo luật đang bật.',
+    ],
+    exampleTitle: 'Ví dụ minh họa bẫy Stroop:',
+    exampleLines: [
+      '• Màn hình hiện chữ "ĐỎ" nhưng được tô bằng MÀU XANH DƯƠNG.',
+      '• Nếu thanh luật là "🎨 CHỌN MÀU MỰC" → Đáp án đúng là XANH DƯƠNG (phím 2).',
+      '• Nếu thanh luật là "📝 CHỌN NGHĨA TỪ" → Đáp án đúng là ĐỎ (phím 1).',
+    ],
+    exampleVerdict: '⇒ Luôn liếc thanh luật trước 0.2 giây rồi mới bấm phím màu!',
+    proTip: 'Đặt sẵn 4 ngón tay lên A-S-D-F (hoặc 1-2-3-4): 1/A = Đỏ, 2/S = Xanh Dương, 3/D = Xanh Lá, 4/F = Vàng để phản xạ dưới 650ms!',
+    keys: [
+      { key: '1 / A', action: 'Màu ĐỎ' },
+      { key: '2 / S', action: 'Màu XANH DƯƠNG' },
+      { key: '3 / D', action: 'Màu XANH LÁ' },
+      { key: '4 / F', action: 'Màu VÀNG' },
+    ],
+  },
+  TASK_SWITCH: {
+    headline: 'Luyện phản xạ xoay trục siêu tốc (ứng biến tình huống) bằng cách đổi qua lại giữa 2 khung luật!',
+    formatTag: '60 Giây / Phiên • Đo trực tiếp Switch Cost (ms)',
+    steps: [
+      'Trên màn hình có 2 khung xếp chồng: KHUNG TRÊN (Xanh Dương = Luật SỐ) và KHUNG DƯỚI (Vàng = Luật CHỮ).',
+      'Mỗi lượt chỉ có 1 khung sáng lên với 1 cặp chữ + số (VD: "E 7"). Hãy CHỈ XÉT ký tự in trắng đậm theo khung đang sáng!',
+      'Phân loại cực nhanh bằng nút Trái (← hoặc A) và nút Phải (→ hoặc L).',
+    ],
+    exampleTitle: 'Ví dụ với cặp "E 7":',
+    exampleLines: [
+      '• Nếu KHUNG TRÊN sáng (Luật SỐ — So với 5): chỉ nhìn số 7 → 7 lớn hơn 5 → Bấm → (Phải).',
+      '• Nếu KHUNG DƯỚI sáng (Luật CHỮ — Nguyên/Phụ âm): chỉ nhìn chữ E → E là Nguyên âm (A,E,I,O,U) → Bấm ← (Trái).',
+    ],
+    exampleVerdict: '⇒ Nhìn vị trí khung sáng (Trên = Số, Dưới = Chữ) giúp não chuyển trục nhanh gấp đôi!',
+    proTip: 'Hệ thống tự tính Switch Cost = Thời gian lượt Đổi Khung trừ lượt Giữ Khung. Mục tiêu đẳng cấp: đưa Switch Cost dưới 180ms!',
+    keys: [
+      { key: '← / A', action: 'Chọn vế TRÁI (Nhỏ hơn 5 / Chẵn / Nguyên âm)' },
+      { key: '→ / L', action: 'Chọn vế PHẢI (Lớn hơn 5 / Lẻ / Phụ âm)' },
+      { key: 'P', action: 'Tạm dừng' },
+    ],
+  },
+  LOGIC_MATRIX: {
+    headline: 'Phá giải quy luật dãy số, ma trận Raven 3×3, xếp thứ tự & bẫy trực giác trong 90 giây!',
+    formatTag: '90 Giây / Phiên • 5 họ câu hỏi • Giải thích chi tiết khi sai',
+    steps: [
+      'Mỗi câu thuộc 1 trong 5 dạng: Dãy số quy luật, Bảng ma trận 3×3 tìm ô "?", Xếp thứ tự 4 người, Logic điều kiện (Nếu A → B), hoặc Bẫy tỷ lệ thực chiến.',
+      'Bấm phím 1–4 chọn đáp án chính xác nhất.',
+      'Nếu lỡ làm sai, màn hình sẽ TẠM DỪNG hiện giải thích logic từng bước để bạn đọc hiểu gốc rễ rồi bấm Space/Enter đi tiếp.',
+    ],
+    exampleTitle: 'Ví dụ Ma trận số 3×3:',
+    exampleLines: [
+      '• Hàng 1: [ 4 , 6 , 10 ]  |  Hàng 2: [ 7 , 5 , 12 ]  |  Hàng 3: [ 9 , 8 , ? ]',
+      '• Soi ngang: Cột 1 + Cột 2 = Cột 3 (4+6=10, 7+5=12).',
+    ],
+    exampleVerdict: '⇒ Hàng 3: 9 + 8 = 17!',
+    proTip: 'Với dãy số, hãy nhẩm hiệu 2 số liền kề trước; nếu thấy tăng giảm bất thường, thử tách thành 2 dãy xen kẽ (vị trí lẻ & vị trí chẵn).',
+    keys: [
+      { key: '1 - 4', action: 'Chọn đáp án' },
+      { key: 'Space / Enter', action: 'Sang câu tiếp sau khi xem giải thích' },
+      { key: 'P', action: 'Tạm dừng' },
+    ],
+  },
+  MEMORY_SPAN: {
+    headline: 'Tập trung chụp ảnh không gian & đảo ngược dãy số trong đầu — 6 vòng liên hoàn không giới hạn thời gian trả lời!',
+    formatTag: '6 Vòng Xen Kẽ / Phiên • Không gian Corsi + Đảo ngược chuỗi số',
+    steps: [
+      'Vòng lẻ (Ma trận không gian): Các ô xanh sẽ phát sáng khoảng 1.5 giây rồi tắt → hãy bấm chọn lại ĐÚNG các ô vừa sáng.',
+      'Vòng chẵn (Đảo ngược dãy số): Một dãy 4–8 chữ số hiện ra rồi ẩn đi → hãy gõ lại dãy đó TỪ PHẢI SANG TRÁI (ngược hoàn toàn)!',
+      'Không bị ép đồng hồ khi đang trả lời — hãy tập trung hít thở và tái hiện hình ảnh thật rõ trong đầu.',
+    ],
+    exampleTitle: 'Ví dụ Vòng Đảo Ngược Dãy Số:',
+    exampleLines: [
+      '• Màn hình hiện 2.5 giây:   4   8   2   9   (rồi ẩn đi)',
+      '• Bạn cần đọc ngược từ cuối về đầu: 9 → 2 → 8 → 4.',
+    ],
+    exampleVerdict: '⇒ Gõ "9284" (vừa gõ đủ 4 số hệ thống tự chấm ngay)!',
+    proTip: 'Với Ma trận ô sáng, hãy nối các ô thành 1 hình quen thuộc (chữ L, tam giác, dấu ngã...) thay vì nhớ rời từng tọa độ!',
+    keys: [
+      { key: 'Click chuột', action: 'Chọn các ô vừa phát sáng (Corsi)' },
+      { key: '0 - 9', action: 'Gõ dãy số đảo ngược' },
+      { key: 'P', action: 'Tạm dừng' },
+    ],
+  },
+};
+
+export const DAILY_CIRCUIT_GUIDE: BrainDrillGuide = {
+  headline: 'Mạch tập cường độ cao 3 phút gồm 3 chặng nối tiếp — xóa sạch cảm giác "úng não" cực nhanh!',
+  formatTag: '3 Phút (3 Chặng × 60s) • Có 3s thở chuyển chặng • Thắp chuỗi luyện não ngày',
+  steps: [
+    'Chặng 1 (60s): ⚡ Tính Nhẩm Siêu Tốc — đánh thức tốc độ nảy số (dùng phím 1–4 hoặc gõ số).',
+    'Chặng 2 (60s): 🔀 Phản Xạ Chuyển Ngữ Cảnh — khung trên xét SỐ, khung dưới xét CHỮ (phím ← / →).',
+    'Chặng 3 (60s): 🧩 Suy Luận Logic & Mẫu Hình — giải quy luật dãy số, ma trận 3×3 & tam đoạn luận (phím 1–4).',
+  ],
+  exampleTitle: 'Mẹo đạt điểm cao toàn mạch:',
+  exampleLines: [
+    '• Giữa mỗi chặng có 3 giây nghỉ chuyển đổi — thả lỏng vai và đặt tay sẵn lên phím mới.',
+    '• Hoàn thành cả 3 chặng sẽ tự động thắp sáng chuỗi luyện não hôm nay & cộng phút vào Quỹ Lên Núi!',
+  ],
+  exampleVerdict: '⇒ Sẵn sàng cho 3 phút sắc bén nhất trong ngày chưa?',
+  proTip: 'Nên chạy 1 mạch này ngay khi thấy đầu óc bắt đầu ì ạch hoặc trước khi bước vào phiên Pomodoro học tập/làm việc!',
+  keys: [
+    { key: '1 - 4', action: 'Chặng 1 (Tính nhẩm) & Chặng 3 (Logic)' },
+    { key: '← / →', action: 'Chặng 2 (Chuyển ngữ cảnh)' },
+    { key: 'P', action: 'Tạm dừng bất cứ lúc nào' },
+  ],
+};

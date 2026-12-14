@@ -553,7 +553,7 @@ export interface BookEntity {
   updatedAt: number;
 }
 
-export type SuperAppId = 'MONK' | 'CHINESE' | 'TOOLS' | 'NOTES' | 'VAULT' | 'FITNESS' | 'BRAIN';
+export type SuperAppId = 'MONK' | 'CHINESE' | 'TOOLS' | 'NOTES' | 'VAULT' | 'FITNESS' | 'BRAIN' | 'CAPTURE' | 'TRANSLATE';
 
 export type CurrencyChartRange = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y' | '2Y';
 
@@ -1202,7 +1202,8 @@ export type BrainDrillId =
   | 'STROOP_SWITCH'
   | 'TASK_SWITCH'
   | 'LOGIC_MATRIX'
-  | 'MEMORY_SPAN';
+  | 'MEMORY_SPAN'
+  | 'DETECTIVE_CASE';
 
 export type BrainPillarId =
   | 'ARITHMETIC'
@@ -1212,6 +1213,8 @@ export type BrainPillarId =
   | 'AGILITY';
 
 export type BrainSubTab = 'ARENA' | 'PROFILE' | 'SCIENCE';
+
+export type BrainDifficultyTier = 'EASY' | 'MEDIUM' | 'HARD';
 
 export interface BrainDrillProgress {
   level: number; // Adaptive difficulty level 1..10 (or N=1..5 for Dual N-Back)
@@ -1228,6 +1231,7 @@ export interface BrainTrainingSessionRecord {
   id: string;
   date: string; // YYYY-MM-DD
   drillId: BrainDrillId;
+  difficultyTier?: BrainDifficultyTier;
   isDailyCircuit?: boolean;
   durationSecs: number;
   score: number;
@@ -1250,7 +1254,132 @@ export interface BrainHubData {
   dailyCircuitCompletedDates: string[];
   soundEnabled: boolean;
   mathInputMode: 'CHOICE' | 'TYPING';
+  difficultyTier: BrainDifficultyTier;
   autoSyncToMonkAudit: boolean;
+  skippedBriefingDrills?: BrainDrillId[];
+  solvedDetectiveCaseIds?: string[];
+}
+
+/* =========================================================================
+   MINI-APP #8: SPARKSTREAM — HỘP BẮT SÓNG & GHI NHỚ THÔNG MINH (THAY ZALO CLOUD)
+   ========================================================================= */
+
+export type SparkCaptureKind = 'VIDEO' | 'STORY' | 'MINDSET' | 'QUOTE' | 'IDEA' | 'LINK';
+
+export type SparkCaptureStatus = 'INBOX' | 'REVIEWED' | 'MASTERED';
+
+export type SparkLinkPlatform = 'FACEBOOK' | 'YOUTUBE' | 'TIKTOK' | 'INSTAGRAM' | 'X' | 'WEB';
+
+export type SparkCaptureSubTab = 'STREAM' | 'FLASHBACK' | 'INBOX';
+
+export type SparkViewLayout = 'CARDS' | 'ZALO_FEED';
+
+export interface SparkLinkMeta {
+  url: string;
+  domain: string;
+  platform: SparkLinkPlatform;
+  platformLabel?: string;
+  title?: string;
+  description?: string;
+  thumbnailUrl?: string;
+  youtubeVideoId?: string;
+  fetchedAt?: number;
+}
+
+export interface SparkFollowUpNote {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface SparkCaptureItem {
+  id: string;
+  date: string; // YYYY-MM-DD
+  kind: SparkCaptureKind;
+  status: SparkCaptureStatus;
+  title?: string;
+  content: string;
+  takeaway?: string;
+  link?: SparkLinkMeta | null;
+  imageUris?: string[];
+  tags: string[];
+  followUps?: SparkFollowUpNote[];
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  reviewCount: number;
+  lastReviewedAt?: number;
+  promotedToMindsetId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CaptureHubData {
+  items: SparkCaptureItem[];
+  viewLayout: SparkViewLayout;
+  customTags: string[];
+  dailyFlashbackReviewedDates: string[];
+}
+
+/* =========================================================================
+   MINI-APP #9: GOOGLE DỊCH NHANH 5 NGÔN NGỮ (TRANSLATE)
+   ========================================================================= */
+
+export type TranslateLangCode = 'vi' | 'zh-CN' | 'en' | 'ja' | 'ko';
+export type TranslateSourceLang = 'auto' | TranslateLangCode;
+
+export interface TranslateDictEntry {
+  word: string;
+  reverseTranslations: string[];
+}
+
+export interface TranslateDictGroup {
+  pos: string;
+  terms: string[];
+  entries: TranslateDictEntry[];
+}
+
+export interface TranslateDefinitionItem {
+  gloss: string;
+  example?: string;
+}
+
+export interface TranslateDefinitionGroup {
+  pos: string;
+  entries: TranslateDefinitionItem[];
+}
+
+export interface TranslateResultPayload {
+  ok: boolean;
+  translatedText: string;
+  detectedSourceLang?: TranslateLangCode;
+  sourceTranslit?: string;
+  targetTranslit?: string;
+  spellSuggestion?: string;
+  alternatives?: string[];
+  dict?: TranslateDictGroup[];
+  definitions?: TranslateDefinitionGroup[];
+  examples?: string[];
+  engine?: 'google' | 'mymemory';
+  error?: string;
+}
+
+export interface TranslateHistoryItem {
+  id: string;
+  sourceLang: TranslateSourceLang;
+  targetLang: TranslateLangCode;
+  detectedSourceLang?: TranslateLangCode;
+  sourceText: string;
+  translatedText: string;
+  sourceTranslit?: string;
+  targetTranslit?: string;
+  createdAt: number;
+}
+
+export interface TranslateHubData {
+  sourceLang: TranslateSourceLang;
+  targetLang: TranslateLangCode;
+  history: TranslateHistoryItem[];
+  saved: TranslateHistoryItem[];
 }
 
 export interface MonkDatabaseSchema {
@@ -1283,6 +1412,8 @@ export interface MonkDatabaseSchema {
   passwordVault?: EncryptedPasswordVaultEnvelope | null;
   fitnessHub?: FitnessHubData;
   brainHub?: BrainHubData;
+  captureHub?: CaptureHubData;
+  translateHub?: TranslateHubData;
 }
 
 export type ConfirmDeleteTarget =

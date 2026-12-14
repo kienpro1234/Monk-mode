@@ -4,6 +4,132 @@
 
 ---
 
+## [v2.27.0] — 2026-12-14 — Nâng Cấp Hộp Bắt Sóng: Thêm Ô Nhập Tiêu Đề, Lưới Thẻ Gallery Siêu Gọn & Modal Xem Chi Tiết
+### ✨ Thêm mới & Cải tiến (Added & Changed)
+- **Mini-App #8: ⚡ Hộp Bắt Sóng (`CAPTURE`, `Alt + 8`) (`src/types/models.ts`, `src/services/sparkCaptureEngine.ts`, `src/views/SparkCaptureView.tsx`, `src/components/QuickCommandPalette.tsx`, `src/styles/shanshui.css`)**:
+  - **Trường Tiêu Đề (`title?: string`)**: Bổ sung ô nhập **`📌 Tiêu đề ngắn gọn (tùy chọn)`** ngay đầu ô Bắt Sóng 2 giây và ô **`📌 Tiêu đề sóng`** trong Modal Sửa thẻ; hàm `getSparkDisplayTitle()` tự lấy tiêu đề rõ nét nhất (ưu tiên `title`, tự lùi sang dòng đầu nội dung / đúc kết / tiêu đề link) để hiển thị trên thẻ, Góc Nhớ Lại, tìm kiếm toàn văn, `Ctrl + K` và khi đẩy sang MindVault.
+  - **Lưới Thẻ Gallery Siêu Gọn (4–5 thẻ / hàng — xem được 8–12 thẻ cùng lúc)**: Thay thế các thẻ dài chiếm màn hình bằng thẻ gallery gọn đồng đều (`minmax(248px, 1fr)`):
+    - Thẻ **có ảnh**: hiển thị ảnh bìa gọn sắc nét (`158px`, kèm nhãn loại + số ảnh + nút ghim/sao) và phần tiêu đề gọn bên dưới.
+    - Thẻ **không có ảnh**: hiển thị nổi bật phần **tiêu đề** rõ nét cùng dòng thông tin siêu gọn (ngày, trạng thái, số dòng nối tiếp, biểu tượng link).
+    - Chế độ **`💬 Dòng Zalo`** cũng được tinh gọn thành hàng ngang dễ lướt nhanh theo ngày.
+  - **Modal Xem Chi Tiết Đầy Đủ (Bấm vào bất kỳ thẻ nào để mở)**: Cửa sổ rộng (`800px`) hiển thị trọn vẹn **tiêu đề**, **thẻ link nguồn**, **toàn bộ ảnh đính kèm** (bấm phóng to Lightbox lớp trên cùng), **nội dung đầy đủ**, **đúc kết vàng**, **danh sách ghi chú nối tiếp** (sửa/xóa/thêm mới), `#tag`, đầy đủ nút thao tác (`Đã xem`, `Đã ngấm`, `Nối thêm`, `Sửa thẻ`, `Sang MindVault`, `Xóa`) cùng phím **`← / →`** lật nhanh sang thẻ liền kề không cần đóng cửa sổ.
+
+---
+
+## [v2.26.0] — 2026-12-14 — Ra Mắt Mini-App #9: 🌐 Dịch Nhanh (Google Dịch 5 Ngôn Ngữ: Trung • Anh • Việt • Nhật • Hàn)
+### ✨ Thêm mới (Added)
+- **Mini-App #9: 🌐 Dịch Nhanh (`TRANSLATE`, `Alt + 9`) (`src/types/models.ts`, `src/services/translateEngine.ts`, `src/views/TranslateView.tsx`, `src/App.tsx`, `src/components/QuickCommandPalette.tsx`, `src/styles/shanshui.css`)**:
+  - Thiết kế mô phỏng trọn vẹn trải nghiệm **Google Dịch** ngay trong Super App, tối ưu gọn gàng đúng **5 ngôn ngữ trọng tâm**: **Tiếng Việt 🇻🇳 • Tiếng Trung 🇨🇳 • Tiếng Anh 🇬🇧 • Tiếng Nhật 🇯🇵 • Tiếng Hàn 🇰🇷** (+ **✨ Phát hiện ngôn ngữ** tự động):
+    - **Bố cục 2 cột chuẩn Google Dịch**: Thanh chọn ngôn ngữ trực diện 1 chạm (không phải mở danh sách dài), nút **⇄ Đảo chiều** (`Ctrl + Shift + X`), tự động dịch theo thời gian thực khi gõ (debounce 300ms, tối đa 5.000 ký tự), cỡ chữ tự co giãn theo độ dài đoạn văn.
+    - **Phiên âm đầy đủ cả 2 chiều**: Tự hiện **Pinyin có dấu thanh** (Tiếng Trung), **Romaji** (Tiếng Nhật), **Romanization** (Tiếng Hàn) kèm nút copy nhanh phiên âm.
+    - **Nghe phát âm chuẩn & nghe chậm 0.72×**: Phát âm thanh chuẩn **Google TTS (`audio/mpeg`)** cho cả 5 ngôn ngữ (tự dự phòng Web Speech API khi offline); bấm lần 2 trong vòng 6 giây tự đọc **chậm 0.72×** giống hệt Google Dịch.
+    - **Từ điển đa nghĩa, Định nghĩa & Ví dụ thực tế**: Hiện bảng bản dịch theo từ loại (*Danh từ, Động từ, Tính từ...* kèm nghĩa ngược), gợi ý sửa lỗi chính tả (*"Có phải ý bạn là..."*), các cách diễn đạt thay thế và ví dụ tô đậm an toàn (không `innerHTML`).
+    - **Lịch sử dịch & Sổ từ đã lưu (`🕒 Lịch sử` / `⭐ Đã lưu`)**: Tự lưu tối đa 80 lần dịch gần nhất, lưu sao lên tới 500 từ/câu vào Sổ Từ (lọc theo ngôn ngữ & tìm kiếm nhanh), và cầu nối 1 chạm **`⚡ Lưu Hộp Bắt Sóng`** gửi câu hay thẳng sang Mini-App #8 (`Alt + 8`).
+    - **Phím tắt & Tìm nhanh**: **`Alt + 9`** nhảy thẳng sang Dịch Nhanh và đặt trỏ sẵn vào ô gõ; mở nhanh từng cặp ngôn ngữ và tìm trong Sổ Từ ngay tại **`Ctrl + K`**.
+- **Server Nền & Cầu Nối (`scripts/desktop-server.mjs`, `src/services/desktopBridge.ts`)**:
+  - Thêm `POST /api/utils/translate` (gọi Google Translate GTX qua POST hỗ trợ đoạn dài 5.000 ký tự, chuẩn hóa tiếng Việt NFC, tự dự phòng MyMemory) và `GET /api/utils/tts` (phát âm thanh chuẩn Google TTS `audio/mpeg`).
+  - Nâng `DAEMON_API_VERSION` lên `2.5.0`, bảo vệ `translateHub.saved` trong `getDbRichnessScore`, đồng thời bổ sung dự phòng gọi trực tiếp GTX (`CORS: *`) ở `desktopBridge.translateText` giúp hoạt động ngay sau khi bấm `F5`.
+
+---
+
+## [v2.25.2] — 2026-12-14 — Modal Rộng Rãi Nhiều Dòng Cho Ghi Chú Nối Tiếp & Chỉnh Sửa Toàn Bộ Thẻ Sóng
+### 🔧 Cải tiến (Changed)
+- **Mini-App #8: ⚡ Hộp Bắt Sóng (`CAPTURE`, `Alt + 8`) (`src/views/SparkCaptureView.tsx`, `src/styles/shanshui.css`)**:
+  - **Cửa sổ Modal riêng cho Ghi Chú Nối Tiếp (`Thêm / Sửa`)**: Thay thế ô nhập 1 dòng chật hẹp bằng Modal rộng rãi (`660px`) có sẵn **khung ngữ cảnh thẻ gốc** (ảnh/link/tóm tắt) và **ô gõ nhiều dòng cỡ lớn (`textarea 7 dòng`, chữ `15px`)** — bấm **`Enter`** xuống dòng tự nhiên (không còn bị lỡ tay gửi dở câu), bấm **`Ctrl + Enter`** để lưu ngay (`Esc` đóng), hiển thị danh sách dòng nối tiếp trước đó để bấm chuyển sang sửa nhanh, giữ nguyên xuống dòng (`white-space: pre-wrap`) khi hiển thị trên thẻ.
+  - **Cửa sổ Modal riêng cho Chỉnh Sửa Toàn Bộ Thẻ Sóng (`✏️ Sửa`, rộng `760px`)**: Mở form rộng thoải mái thay vì nhồi chật vào cột thẻ; nâng cấp cả **Đúc kết bài học** lẫn từng **dòng ghi chú nối tiếp** bên trong thành khung `<textarea>` nhiều dòng dễ đọc & sửa từng câu dài.
+
+---
+
+## [v2.25.1] — 2026-12-14 — Sửa Trực Tiếp Ghi Chú Nối Tiếp & Điền Đủ 100% Dữ Liệu Khi Bấm Sửa Thẻ Hộp Bắt Sóng
+### 🐛 Sửa lỗi & Cải tiến (Fixed & Changed)
+- **Mini-App #8: ⚡ Hộp Bắt Sóng (`CAPTURE`, `Alt + 8`) (`src/views/SparkCaptureView.tsx`, `src/styles/shanshui.css`)**:
+  - **Sửa trực tiếp từng dòng ghi chú nối tiếp (`followUps`)**: Thêm nút **`✏️` (Sửa)** ngay bên cạnh nút `×` (hoặc nhấn đúp chuột vào dòng chữ) trên mọi bong bóng nối tiếp ở cả `🌊 Dòng Sóng`, `📥 Hộp Chờ Dọn` lẫn `✨ Góc Nhớ Lại` — mở khung nhập sẵn nội dung cũ, bấm `Enter` lưu ngay (`Shift+Enter` xuống dòng, `Esc` hủy).
+  - **Điền sẵn 100% thông tin thẻ khi bấm `✏️ Sửa`**: Hiển thị đầy đủ và điền sẵn toàn bộ dữ liệu của sóng gồm **Phân loại**, **🔗 Đường link nguồn (URL)** + **Tiêu đề link**, **🖼️ Ảnh đính kèm** (xem thu nhỏ, gỡ bớt hoặc dán thêm bằng `Ctrl+V` / chọn file), **📝 Nội dung ghi nhớ chính**, **🧠 Đúc kết bài học**, **↳ Danh sách toàn bộ dòng nối tiếp** (sửa/xóa/thêm ngay trong khung sửa) và **🏷️ Thẻ nhãn**, kèm phím tắt `Ctrl+Enter` để lưu nhanh.
+
+---
+
+## [v2.25.0] — 2026-12-14 — Ra Mắt Mini-App #8: ⚡ Hộp Bắt Sóng (SparkStream) — Ghi Nhớ Thông Minh Thay Thế Tự Nhắn Zalo
+### ✨ Thêm mới (Added)
+- **Mini-App #8: ⚡ Hộp Bắt Sóng — SparkStream (`CAPTURE`, `Alt + 8`) (`src/types/models.ts`, `src/services/sparkCaptureEngine.ts`, `src/views/SparkCaptureView.tsx`, `src/App.tsx`, `src/components/QuickCommandPalette.tsx`, `src/styles/shanshui.css`)**:
+  - Xây dựng ứng dụng chuyên dụng thay thế hoàn toàn thói quen nhắn vào *Zalo Cloud của tôi* rồi mất công nhặt lại sang app ghi chú:
+    - **Ô Bắt Sóng 2 Giây Kiểu Zalo (Omni-Composer)**: Luôn sẵn sàng trên cùng, **không bắt đặt tiêu đề**, dán thẳng ảnh chụp màn hình bằng `Ctrl + V` (hoặc kéo thả / chọn nhiều ảnh, tự nén giữ nguyên tỉ lệ gốc), dán link Facebook Reel/Video, YouTube (tự hiện ảnh thumbnail), TikTok, Instagram, Web, hỗ trợ `#hashtag` tiếng Việt, chọn nhanh 1 chạm, tự đoán phân loại 6 nhóm (`🎬 Video • 📖 Câu chuyện • 💡 Tư duy • 💬 Câu từ • ⚡ Ý tưởng • 🔗 Link Web`), nhấn **`Ctrl + Enter`** là lưu tức thì.
+    - **2 Chế Độ Xem Đẹp & Quen Thuộc**: Chuyển 1 chạm giữa **`🧱 Lưới Thẻ Đẹp (CARDS)`** (thẻ ghim nổi bật lên đầu, dễ quét nhanh) và **`💬 Dòng Kiểu Zalo (ZALO_FEED)`** (nhóm theo mốc ngày `Hôm nay / Hôm qua / Thứ, dd/mm/yyyy`).
+    - **Ghi Chú Nối Tiếp Mini-Thread (`followUps`)**: Bấm `+ Nối thêm` ngay dưới mỗi thẻ link/ảnh để gửi thêm 1–3 dòng cảm nhận nối tiếp (như thói quen nhắn thêm tin ngắn dưới link Reel ở Zalo) nhưng luôn gắn chặt vào đúng thẻ gốc, không bao giờ trôi rời rạc.
+    - **3 Tab Điều Hướng Chuyên Biệt**: **`🌊 Dòng Sóng`** (tìm kiếm toàn văn + lọc khoảng ngày + lọc 6 loại + lọc Trạng thái/Ảnh + lọc `#Tag`), **`✨ Góc Nhớ Lại`** (chủ động chọn ngẫu nhiên 5 thẻ cũ theo thuật toán ưu tiên chưa ôn gần đây để đọc ngấm thật, bấm `💎 Đã ngấm (+1 ôn)` & theo dõi **Chuỗi ngày ôn ngấm**), và **`📥 Hộp Chờ Dọn`** (triage nhanh các ghi chú mới bắt).
+    - **Cầu Nối 1 Chạm Sang MindVault (`Alt + 4`)**: Bấm **`🚀 Sang MindVault`** để thăng hạng 1 ghi chú tinh hoa thành thẻ chính thức trong *Kho Tư Duy* (`notesHub.mindsetNotes`), mang theo trọn vẹn ảnh, link nguồn, đúc kết và các dòng ghi chú nối tiếp.
+  - **Tích Hợp Toàn Cục**: Phím tắt **`Alt + 8`** mở thẳng Hộp Bắt Sóng và đặt trỏ sẵn vào ô nhập nhanh; tìm kiếm tức thì toàn bộ ghi chú Hộp Bắt Sóng trong **`Ctrl + K`**.
+- **Server Nền & Bảo Vệ Dữ Liệu (`scripts/desktop-server.mjs`, `src/services/desktopBridge.ts`)**:
+  - Thêm API **`POST /api/utils/link-preview`** (có kiểm tra chống SSRF chặn IP nội bộ, timeout 4.5s, giới hạn dung lượng đọc, giải mã HTML entities) giúp tự động lấy tiêu đề `og:title`, mô tả `og:description` và ảnh `og:image` khi người dùng dán đường dẫn.
+  - Nâng `DAEMON_API_VERSION` lên `2.4.0` và tích hợp đầy đủ cơ chế bảo vệ ảnh cho `captureHub.items[].imageUris` trong cả 3 hàm lõi: `extractEmbeddedProofsFromDb` (tách lưu `spark-*.jpg` tại `data/proofs/`), `collectReferencedProofNames` (chống xóa nhầm ảnh đang dùng) và `getDbRichnessScore` (chống ghi đè DB rỗng).
+
+---
+
+## [v2.24.0] — 2026-12-14 — Phân Cấp 3 Mức Độ Khó & Tốc Độ (🟢 Dễ • 🟡 Vừa • 🔴 Khó) Cho Toàn Bộ 7 Trò Chơi Não
+### ✨ Thêm mới (Added)
+- **MindSharp — Luyện Não (`BRAIN`, `Alt + 7`) — Hệ Thống 3 Cấp Tốc Độ & Độ Khó (`src/types/models.ts`, `src/services/brainGymEngine.ts`, `src/data/detectiveCasesData.ts`, `src/components/brain/BrainDrillArena.tsx`, `src/views/BrainGymView.tsx`, `src/styles/shanshui.css`)**:
+  - Phân tách rõ **3 mức độ chơi** cho toàn bộ 7 trò chơi — mặc định khởi đầu ở **`🟢 Dễ — Làm quen`** để người mới thoải mái nắm nhịp trước khi lên **`🟡 Vừa — Tiêu chuẩn`** và **`🔴 Khó — Cao thủ`**:
+    - **🧠 Dual N-Back**: `🟢 Dễ` (**`N=1`, chậm rãi `4.2s/lượt`, sáng `1.5s`, 14 lượt**) • `🟡 Vừa` (`N=2`, `3.0s/lượt`, 18 lượt) • `🔴 Khó` (`N=3+`, `2.15s/lượt`, 23 lượt) — bổ sung **thanh đếm nhịp trực quan từng lượt** để người chơi luôn thấy rõ còn bao nhiêu giây bấm `A/L`.
+    - **🎨 Stroop & 🔀 Đổi Ngữ Cảnh**: `🟢 Dễ` (**90 giây**, Stroop giữ 100% 1 luật `Màu Mực`, Đổi Ngữ Cảnh giữ cùng khung 3–4 lượt mới đổi) • `🟡 Vừa` (60s, đổi luật cân bằng) • `🔴 Khó` (60s, trộn cả 3 luật & đảo trục 68%).
+    - **⚡ Tính Nhẩm & 🧩 Logic**: `🟢 Dễ` (**90–120 giây**, phép tính & ma trận nền tảng) • `🟡 Vừa` (60–90s) • `🔴 Khó` (60–75s, tăng +3 cấp đề nâng cao).
+    - **🎯 Trí Nhớ Không Gian & Đảo Chuỗi**: `🟢 Dễ` (lưới `3×3` sáng lâu **`2.6s`**, đảo chuỗi `3–4` số hiện **`3.2s`**) • `🟡 Vừa` (`1.7s` / `4–6` số) • `🔴 Khó` (`1.0s` / `6–8` số).
+    - **🕵️ Thám Tử Conan**: `🟢 Dễ` ưu tiên hồ sơ ★ cơ bản • `🟡 Vừa` trộn đều • `🔴 Khó` ưu tiên hồ sơ ★★★ & mật mã nâng cao.
+  - Bổ sung bộ chọn **🟢 Dễ / 🟡 Vừa / 🔴 Khó** ở **2 vị trí thuận tiện**: ngay thanh công cụ Phòng Tập và trong màn Phổ Biến Luật (hiển thị tức thì thông số nhịp độ/thời lượng tương ứng), gắn huy hiệu cấp độ trên HUD và Lịch sử phiên luyện.
+
+---
+
+## [v2.23.2] — 2026-12-14 — Loại Bỏ Nhãn Nổi Trên Viền Spotlight Để Không Bao Giờ Che Chữ Phần Tử Liền Kề
+### 🐛 Sửa lỗi (Fixed)
+- **MindSharp (`BRAIN`, `Alt + 7`) — Xóa nhãn nổi thò ra ngoài viền Spotlight (`src/components/brain/InteractiveBrainTutorial.tsx`, `src/styles/shanshui.css`)**:
+  - Gỡ bỏ nhãn nổi `✨ Chú ý vùng này` / `👇 Bấm vào đây!` gắn nhô lên phía trên viền Spotlight (từng đè lên dòng dưới của khung `RAM não bộ` phía trên), giữ vòng Spotlight gọn sắc nét (`outset 6px`), tăng khoảng thoáng `gap: 22px` giữa các khối và dùng trực tiếp **mũi tên cong SVG phát sáng + khung Spotlight** để chỉ đúng vùng mà không che mất bất kỳ chữ nào.
+
+---
+
+## [v2.23.1] — 2026-12-14 — Sửa Triệt Để Lỗi Thẻ Hướng Dẫn Che Bàn Chơi Trong "Hướng Dẫn Trực Quan"
+### 🐛 Sửa lỗi (Fixed)
+- **MindSharp (`BRAIN`, `Alt + 7`) — Bố cục 2 cột + mũi tên SVG nối thẳng Spotlight (`src/components/brain/InteractiveBrainTutorial.tsx`, `src/styles/shanshui.css`)**:
+  - Chuyển **Hướng Dẫn Trực Quan** từ thẻ nổi đè lên giữa màn hình sang **bố cục 2 cột tách biệt** (*Trái: 100% bàn chơi mô phỏng không bị che dù chỉ 1 pixel • Phải: bảng hướng dẫn cố định + lộ trình các bước*), nối trực tiếp tới vùng Spotlight bằng **mũi tên cong SVG phát sáng** theo thời gian thực.
+  - Giảm độ tối màn che Spotlight (`0.72 → 0.36`) và giới hạn trong khung bàn chơi bên trái giúp người dùng luôn quan sát rõ đồng thời cả vùng nổi bật lẫn toàn cảnh bàn chơi (VD: vừa đọc thanh RAM vừa thấy rõ Ô 5 & chữ R ở Bước 2 Dual N-Back).
+
+---
+
+## [v2.23.0] — 2026-12-14 — Ra Mắt "Hướng Dẫn Trực Quan" Cầm Tay Chỉ Việc Trên Bàn Chơi Thật Cho Cả 7 Trò Chơi Não
+### ✨ Thêm mới (Added)
+- **MindSharp — Luyện Não (`BRAIN`, `Alt + 7`) — Hệ Thống Hướng Dẫn Trực Quan Tương Tác (`src/components/brain/InteractiveBrainTutorial.tsx`, `src/components/brain/BrainDrillArena.tsx`, `src/views/BrainGymView.tsx`, `src/styles/shanshui.css`)**:
+  - Xây dựng trình mô phỏng hướng dẫn trực quan kiểu AAA (*Spotlight cắt vùng phát sáng + mũi tên chỉ trực tiếp + thẻ huấn luyện nổi*) hoạt động **ngay trên giao diện bàn chơi thật** của cả **7 trò chơi** (*Dual N-Back 5 bước mô phỏng RAM N=2*, *Phá Án Conan 5 bước ghim nghi phạm/Kính Lúp/lật chân tướng*, *Stroop vượt bẫy & đổi luật*, *Chuyển Ngữ Cảnh Trên/Dưới*, *Tính Nhẩm tách số trái-phải*, *Ma trận Logic 3×3*, *Corsi không gian & Đảo ngược dãy số*).
+  - Kết hợp 2 loại bước tương tác: **Xem & Hiểu** (dừng hẳn chờ người dùng bấm *"Hiểu rồi, bước tiếp theo"*) và **Thực Hành Thật Tại Chỗ** (bấm trực tiếp qua vòng sáng Spotlight bằng chuột hoặc phím tắt thật `A/L`, `1-4`, `←/→`, `H` — bấm nhầm sẽ nhắc nhẹ, bấm đúng phát âm thanh chúc mừng rồi mở khóa bước kế).
+  - Bổ sung nút **`🎓 Hướng Dẫn Trực Quan (Cầm Tay Chỉ Việc)`** nổi bật ngay tại màn Luật Chơi (có hiệu ứng phát sáng khuyên dùng cho lần chơi đầu), nút **`🎓 Trực quan`** ngay trên từng thẻ bài tập và trong màn Tạm Dừng (`P`) giữa trận.
+
+---
+
+## [v2.22.0] — 2026-12-14 — Tính Năng F5 Làm Mới Tức Thì Xuyên Electron & Tự Động Báo Có Bản Build Mới
+### ✨ Thêm mới (Added)
+- **Hệ Thống F5 Hard Refresh Xuyên Electron & Trình Duyệt (`electron/main.cjs`, `electron/preload.cjs`, `src/services/desktopBridge.ts`, `src/App.tsx`, `src/components/QuickCommandPalette.tsx`, `src/styles/shanshui.css`)**:
+  - Khắc phục triệt để việc cửa sổ Electron (`autoHideMenuBar: true`) trước đây không nhận phím `F5`: gắn trực tiếp bộ nghe `before-input-event` trong `electron/main.cjs` + IPC `os:hard-reload` tự xóa cache Chromium (`session.clearCache()`) và gọi `reloadIgnoringCache()` khi bấm **`F5`**, **`Ctrl + F5`**, **`Ctrl + R`** hoặc **`Ctrl + Shift + R`**.
+  - Thêm bộ nghe `F5` / `Ctrl + R` dự phòng ở lớp React kèm `desktopBridge.hardReloadApp()`: tự động xả ngay mọi thay đổi DB đang chờ (`flushPendingDatabaseSave(true)` — không bao giờ mất dữ liệu) trước khi nạp lại sạch cache.
+  - Thêm nút **`🔄 F5`** ngay trên thanh Super App trên cùng (và trong `Ctrl + K`).
+- **Tự Động Phát Hiện Bản Cập Nhật Mới (`scripts/desktop-server.mjs`, `src/App.tsx`)**:
+  - Thêm endpoint `GET /api/app-build-info` đọc trực tiếp phiên bản `package.json` + dấu thời gian biên dịch `dist/app.bundle.js` / `shanshui.css` (header `no-store`).
+  - Ngay khi có bản build mới trong lúc app đang mở, nút `🔄 F5` trên thanh Super App tự động phát sáng chuyển thành **`✨ Bản mới vX.Y.Z • F5`** — bấm vào hoặc ấn `F5` là nạp phiên bản mới trong tích tắc không cần tắt mở lại app.
+
+---
+
+## [v2.21.0] — 2026-12-14 — Nâng Cấp Công Phu Trải Nghiệm MindSharp: Phổ Biến Luật & Ví Dụ Trực Quan Cho Mọi Trò + Trò Chơi #7 Phá Án Như Thám Tử Conan
+### ✨ Thêm mới (Added)
+- **MindSharp — Luyện Não (`BRAIN`, `Alt + 7`) — Trò Chơi #7: 🕵️ Thám Tử Conan — Phá Án & Suy Luận (`src/data/detectiveCasesData.ts`, `src/services/brainGymEngine.ts`, `src/components/brain/BrainDrillArena.tsx`)**:
+  - Xây dựng **20 hồ sơ trinh thám thủ công sắc bén** theo 5 thể loại kinh điển kiểu *Thám Tử Lừng Danh Conan* (*Soi Kẽ Hở Lời Khai / Lỡ miệng biết chi tiết mật*, *Phá Bằng Chứng Ngoại Phạm & Múi Giờ / Đồng Hồ Kim*, *Giải Mật Mã Hấp Hối bàn phím số / QWERTY / Caesar / Gương*, *Hiện Trường Kín & Vật Lý Đời Thực — trà đá, tay thuận, nhiệt độ, chốt cửa*, *Suy Luận Loại Trừ Đa Ràng Buộc*) + **Bộ sinh vụ án thủ tục vô hạn** (loại trừ 4 nghi phạm, tính nhẩm quãng đường phá ngoại phạm, giải mã Caesar) ưu tiên vụ án chưa từng phá (`solvedDetectiveCaseIds`).
+  - Giao diện **Hồ Sơ Điều Tra (Case Dossier)**: chia thẻ bối cảnh, lưới thẻ manh mối có thể bấm **📌 Ghim nghi ngờ**, nút **🔍 Kính Lúp Gợi Ý (`H`)**, bộ đếm thời gian phá từng vụ (không cắt ngang khi đang đọc), và màn lật mở chân tướng **"⚡ SỰ THẬT CHỈ CÓ MỘT!"** trình bày chi tiết chốt hạ + 3 bước suy luận chuẩn sau mỗi vụ án.
+  - Phá án Conan tự động tăng trực tiếp 2 trụ cột **Suy Luận (`LOGIC`)** và **Ứng Biến (`AGILITY`)** trên biểu đồ Radar 5 Trụ Cột.
+- **MindSharp (`BRAIN`) — Hệ Thống Phổ Biến Luật Chơi, Ví Dụ Trực Quan, Đếm Ngược `3-2-1` & Tạm Dừng (`src/components/brain/BrainDrillArena.tsx`, `src/services/brainGymEngine.ts`, `src/views/BrainGymView.tsx`, `src/styles/shanshui.css`)**:
+  - **Màn hình Phổ Biến Luật (`BRIEFING`)** bắt buộc trước khi đồng hồ chạy cho **toàn bộ 7 trò chơi & Mạch 3 Phút**: hướng dẫn 3 bước ngắn gọn, **hộp Ví Dụ Trực Quan minh họa riêng từng trò** (timeline 3 lượt Dual N-Back, mẫu chữ màu Stroop, mẫu khung Trên/Dưới Task-Switch...), bảng phím tắt keycap, tùy chọn ngay trước trận (*4 đáp án vs Gõ số trực tiếp* cho Tính Nhẩm; chọn mức *N=1/2/3* cho người mới ở Dual N-Back) và tùy chọn ghi nhớ *"Lần sau bỏ qua hướng dẫn của bài này"* (`skippedBriefingDrills`).
+  - **Đếm ngược chuẩn bị `3 → 2 → 1`** trước khi vào câu #1 để người chơi đặt sẵn tay lên phím.
+  - **Nút `⏸ Tạm dừng` (`P`) & `❓ Xem lại luật`** ngay trên thanh HUD trong trận: đóng băng đồng hồ sạch sẽ và hiện lại luật + phím tắt bất cứ lúc nào.
+
+### 🔧 Cải tiến (Changed)
+- **Bố cục Phòng Tập Não cân đối 2 Hero + 6 Bài Đối Xứng (`src/views/BrainGymView.tsx`, `src/components/QuickCommandPalette.tsx`, `src/styles/shanshui.css`)**:
+  - Đưa **🔥 Khởi Động Não 3 Phút** và **🕵️ Thám Tử Conan — Phá Án & Nảy Số** lên hàng 2 thẻ nổi bật phía trên, theo sau là lưới `3×2` đối xứng 6 bài tập nền tảng — mỗi thẻ đều có nút **`❓ Luật chơi`** ngay cạnh nút **`▶ Tập`**.
+
+---
+
 ## [v2.20.0] — 2026-12-14 — Ra Mắt Mini-App #7: MindSharp — Luyện Não Khoa Học (Alt + 7)
 ### ✨ Thêm mới (Added)
 - **Mini-App #7: 🧠 MindSharp — Luyện Não Khoa Học (`BRAIN`, `Alt + 7`)**:

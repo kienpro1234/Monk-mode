@@ -1,9 +1,16 @@
-import { MonkDatabaseSchema } from '../types/models';
+import {
+  MonkDatabaseSchema,
+  TranslateLangCode,
+  TranslateResultPayload,
+  TranslateSourceLang,
+} from '../types/models';
 import { createDefaultOptimizationNotes, createInitialDatabase } from './defaultData';
 import { normalizeToolsHubData } from './currencyEngine';
 import { normalizeNotesHubData } from './notesEngine';
 import { normalizeFitnessHubData } from './fitnessEngine';
 import { normalizeBrainHubData } from './brainGymEngine';
+import { normalizeCaptureHubData } from './sparkCaptureEngine';
+import { normalizeTranslateHubData, parseGoogleGtxResponse } from './translateEngine';
 
 export interface RunningOSApp {
   Id: number;
@@ -89,6 +96,15 @@ export interface AutoStartStatusInfo {
   reason?: string;
 }
 
+export interface AppBuildInfo {
+  ok: boolean;
+  version: string;
+  buildId: string;
+  bundleMtimeMs: number;
+  cssMtimeMs: number;
+  serverNeedsRestart?: boolean;
+}
+
 interface ElectronMonkAPI {
   isElectron: boolean;
   loadDB: () => Promise<MonkDatabaseSchema | null>;
@@ -119,6 +135,7 @@ interface ElectronMonkAPI {
     protectedDuringCapture?: boolean;
     error?: string;
   }>;
+  hardReload?: () => Promise<{ ok: boolean; error?: string }>;
   forceQuitDev: () => Promise<void>;
   onWindowFocusChanged: (cb: (data: { isFocused: boolean; timestamp: number }) => void) => () => void;
   onCloseBlocked: (cb: (data: { message: string }) => void) => () => void;
@@ -362,6 +379,8 @@ function upgradeOrNormalizeDb(raw: MonkDatabaseSchema | null): MonkDatabaseSchem
         : null,
     fitnessHub: normalizeFitnessHubData(raw.fitnessHub),
     brainHub: normalizeBrainHubData(raw.brainHub),
+    captureHub: normalizeCaptureHubData(raw.captureHub),
+    translateHub: normalizeTranslateHubData(raw.translateHub),
   };
 }
 
@@ -1280,4 +1299,182 @@ export const desktopBridge = {
     }
     return { ok: false, streamingDetected: false, detectedApps: [] };
   },
+
+  async getAppBuildInfo(): Promise<AppBuildInfo | null> {
+    try {
+      const res = await fetch(apiUrl(`/api/app-build-info?_t=${Date.now()}`), {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const parsed = await res.json();
+        if (parsed && parsed.ok && typeof parsed.buildId === 'string') {
+          return parsed as AppBuildInfo;
+        }
+      }
+    } catch {
+      // Ignore if offline or old daemon without endpoint
+    }
+    return null;
+  },
+
+  async fetchLinkPreview(url: string): Promise<{
+    ok: boolean;
+    title?: string;
+    description?: string;
+    thumbnailUrl?: string;
+  }> {
+    if (!url || !/^https?:\/\//i.test(url.trim())) return { ok: false };
+    try {
+      const res = await fetch(apiUrl('/api/utils/link-preview'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
+      });
+      if (res.ok) {
+        const parsed = await res.json();
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ok: Boolean(parsed.ok),
+            title: typeof parsed.title === 'string' ? parsed.title : undefined,
+            description: typeof parsed.description === 'string' ? parsed.description : undefined,
+            thumbnailUrl: typeof parsed.thumbnailUrl === 'string' ? parsed.thumbnailUrl : undefined,
+          };
+        }
+      }
+    } catch {
+      // Offline or older daemon without endpoint
+    }
+    return { ok: false };
+  },
+
+  async translateText(params: {
+    text: string;
+    sourceLang: TranslateSourceLang;
+    targetLang: TranslateLangCode;
+    signal?: AbortSignal;
+  }): Promise<TranslateResultPayload> {
+    const cleanText = params.text.trim().slice(0, 5000);
+    if (!cleanText) {
+      return { ok: false, translatedText: '' };
+    }
+
+    // 1. Primary path: local daemon proxy (/api/utils/translate)
+    try {
+      const res = await fetch(apiUrl('/api/utils/translate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: cleanText,
+          sourceLang: params.sourceLang,
+          targetLang: params.targetLang,
+        }),
+        signal: params.signal,
+      });
+      if (res.ok) {
+        const parsed = await res.json();
+        if (parsed && typeof parsed.translatedText === 'string') {
+          return parsed as TranslateResultPayload;
+        }
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        return { ok: false, translatedText: '' };
+      }
+      // Fall through to direct CORS GTX call (works immediately after F5 before daemon restart!)
+    }
+
+    // 2. Direct fallback to Google Translate GTX (CORS: *)
+    try {
+      const gtxUrl = new URL('https://translate.googleapis.com/translate_a/single');
+      gtxUrl.searchParams.set('client', 'gtx');
+      gtxUrl.searchParams.set('sl', params.sourceLang);
+      gtxUrl.searchParams.set('tl', params.targetLang);
+      gtxUrl.searchParams.set('hl', 'vi');
+      for (const dt of ['t', 'bd', 'rm', 'at', 'qca', 'md', 'ex']) {
+        gtxUrl.searchParams.append('dt', dt);
+      }
+      gtxUrl.searchParams.set('dj', '1');
+      const res = await fetch(gtxUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ q: cleanText }).toString(),
+        signal: params.signal,
+      });
+      if (res.ok) {
+        const raw = await res.json();
+        return parseGoogleGtxResponse(raw);
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        return { ok: false, translatedText: '' };
+      }
+    }
+
+    return {
+      ok: false,
+      translatedText: '',
+      error: 'Không thể kết nối dịch thuật. Kiểm tra mạng Internet rồi thử lại.',
+    };
+  },
+
+  getTranslateTtsUrl(lang: TranslateLangCode, text: string): string {
+    return apiUrl(
+      `/api/utils/tts?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(
+        text.trim().slice(0, 200)
+      )}`
+    );
+  },
+
+  async hardReloadApp(): Promise<void> {
+    // 1. Flush any unsaved DB state immediately before reloading
+    try {
+      flushPendingDatabaseSave(true);
+    } catch {
+      // Ignore
+    }
+
+    // 2. Clear Web Cache Storage if present
+    try {
+      if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+        const names = await caches.keys();
+        await Promise.all(names.map((n) => caches.delete(n)));
+      }
+    } catch {
+      // Ignore
+    }
+
+    // 3. Native Electron hard reload (clears Chromium HTTP cache + reloadIgnoringCache)
+    if (window.monkDesktopAPI?.hardReload) {
+      try {
+        const res = await window.monkDesktopAPI.hardReload();
+        if (res?.ok) return;
+      } catch {
+        // Fall through to location reload
+      }
+    }
+
+    // 4. Universal fallback for Browser / Edge --app / Electron prior to 1st restart
+    try {
+      if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('_r', String(Date.now()));
+        window.location.replace(nextUrl.toString());
+        return;
+      }
+    } catch {
+      // Ignore
+    }
+    window.location.reload();
+  },
 };
+
+// Silently strip temporary ?_r= cache-bust query after a hard refresh so URL stays clean
+if (typeof window !== 'undefined' && window.location.search.includes('_r=')) {
+  try {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('_r');
+    window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  } catch {
+    // Ignore
+  }
+}

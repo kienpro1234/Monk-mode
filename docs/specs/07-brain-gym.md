@@ -1,9 +1,9 @@
 # 🧠 ĐẶC TẢ MINI-APP #7: MINDSHARP — LUYỆN NÃO KHOA HỌC
 
-> **Mã Mini-App:** `BRAIN` | **Phím tắt:** `Alt + 7` | **Phiên bản:** `v2.20.0`  
+> **Mã Mini-App:** `BRAIN` | **Phím tắt:** `Alt + 7` | **Phiên bản:** `v2.24.0`  
 > **Cập nhật lần cuối:** `2026-12-14`  
-> **Dữ liệu chính (`MonkDatabaseSchema`):** `brainHub` (`drillProgress`, `sessions`, `dailyGoalMins`, `dailyCircuitCompletedDates`, `soundEnabled`, `mathInputMode`, `autoSyncToMonkAudit`)  
-> **File nguồn chính:** `src/views/BrainGymView.tsx`, `src/components/brain/BrainDrillArena.tsx`, `src/services/brainGymEngine.ts`, `src/utils/soundEngine.ts` (`playBrainHit`, `playBrainMiss`, `playBrainTone`, `playBrainLevelUp`)
+> **Dữ liệu chính (`MonkDatabaseSchema`):** `brainHub` (`drillProgress`, `sessions`, `dailyGoalMins`, `dailyCircuitCompletedDates`, `soundEnabled`, `mathInputMode`, `difficultyTier`, `autoSyncToMonkAudit`, `skippedBriefingDrills`, `solvedDetectiveCaseIds`)  
+> **File nguồn chính:** `src/views/BrainGymView.tsx`, `src/components/brain/BrainDrillArena.tsx`, `src/components/brain/InteractiveBrainTutorial.tsx`, `src/services/brainGymEngine.ts`, `src/data/detectiveCasesData.ts`, `src/utils/soundEngine.ts` (`playBrainHit`, `playBrainMiss`, `playBrainTone`, `playBrainLevelUp`)
 
 ---
 
@@ -16,12 +16,20 @@ Giải quyết trực tiếp tình trạng **"úng não" (brain fog), tính nh�
 
 ---
 
-## 2. Danh Sách 6 Bài Tập Khoa Học + Mạch Khởi Động Não 3 Phút
+## 2. Trải Nghiệm Hướng Dẫn & Danh Sách 7 Bài Tập Khoa Học + Mạch 3 Phút
+
+### 2.0. Phân Cấp 3 Mức Tốc Độ (🟢 Dễ • 🟡 Vừa • 🔴 Khó), Hướng Dẫn Trực Quan Spotlight & Tạm Dừng
+- **🎚️ 3 Cấp Tốc Độ & Độ Khó (`difficultyTier`: `EASY` / `MEDIUM` / `HARD`)**: Chọn nhanh ngay tại thanh Phòng Tập hoặc màn Luật Chơi (mặc định **`🟢 Dễ — Làm quen`** cho người mới). Điều chỉnh đồng bộ tốc độ lượt Dual N-Back (`4.2s` → `3.0s` → `2.15s` kèm thanh nhịp từng lượt), thời lượng chớp ô Corsi & số ngược (`2.6s` → `1.7s` → `1.0s`), tắt đảo luật đột ngột ở Stroop/Task-Switch bản Dễ, tăng thời gian thoải mái (`90–120s`) và lọc mức vụ án Conan phù hợp.
+- **🎓 Hướng Dẫn Trực Quan (`InteractiveBrainTutorial.tsx`)**: Mô phỏng trực tiếp ngay trên giao diện bàn chơi thật của **cả 7 trò chơi** theo bố cục 2 cột không che chữ + vòng Spotlight + mũi tên cong SVG phát sáng. Có cả bước **Xem & Hiểu** lẫn bước **Thực Hành Thật Tại Chỗ**.
+- Trước khi bắt đầu có màn **Phổ Biến Luật (`BRIEFING`)**, đếm ngược **`3 → 2 → 1`** và nút **`⏸ Tạm dừng` (`P`) / `❓ Luật`** đóng băng đồng hồ sạch sẽ.
 
 ### 2.1. 🔥 Khởi Động Não 3 Phút (`DAILY_CIRCUIT`)
 - Mạch liên hoàn 3 chặng (`60s Tính Nhẩm Siêu Tốc → 60s Phản Xạ Chuyển Ngữ Cảnh → 60s Suy Luận Logic & Mẫu Hình`), có đồng hồ thở chuyển chặng `3s`, tổng kết điểm toàn mạch + ôn câu sai và ghi nhận hoàn thành chuỗi ngày hôm nay (`dailyCircuitCompletedDates`).
 
-### 2.2. 6 Bài Tập Chuyên Biệt
+### 2.2. 7 Bài Tập Chuyên Biệt
+0. **🕵️ Thám Tử Conan — Phá Án & Suy Luận (`DETECTIVE_CASE`, `Cấp 1 → Cấp 10`, Trụ cột `LOGIC` & `AGILITY`)**:
+   - **20 hồ sơ trinh thám thủ công sắc bén** (5 thể loại: *Soi Kẽ Hở Lời Khai / Lỡ miệng*, *Phá Bằng Chứng Ngoại Phạm & Múi Giờ*, *Mật Mã Hấp Hối bàn phím số / QWERTY / Caesar / Gương*, *Hiện Trường Kín & Vật Lý*, *Suy Luận Loại Trừ*) kết hợp **Bộ sinh vụ án thủ tục vô hạn** (ưu tiên vụ án chưa từng phá qua `solvedDetectiveCaseIds`).
+   - Phiên gồm **5 vụ án liên tiếp** (đo tốc độ phá từng vụ, không cắt ngang khi đang đọc), thẻ manh mối có thể bấm **📌 Ghim nghi ngờ**, nút **🔍 Kính Lúp Gợi Ý (`H`)** và màn **"⚡ SỰ THẬT CHỈ CÓ MỘT!"** lật mở chi tiết chốt hạ + 3 bước suy luận sau mỗi vụ.
 1. **⚡ Tính Nhẩm Siêu Tốc (`SPEED_MATH`, `Lv.1 → Lv.10`, Trụ cột `ARITHMETIC`)**:
    - Tiến trình thích nghi từ cộng trừ nhanh → cộng trừ có nhớ 2 chữ số → nhân `2×1`, chia hết → chuỗi 3 số & tìm ẩn `X` → phần trăm đời thực (`15%`, `25%`, `35%`) → mẹo nhân `×11`, `×15`, `2×2` → chiết khấu tăng/giảm thực chiến.
    - Hỗ trợ đổi tức thì ngay trong đấu trường giữa **Trắc nghiệm 4 đáp án (`1–4`)** và **Gõ số trực tiếp (Hardcore — gõ đúng là tự chấm ngay không cần chờ)**.
@@ -68,4 +76,9 @@ Giải quyết trực tiếp tình trạng **"úng não" (brain fog), tính nh�
 ---
 
 ## 5. Lịch Sử Phiên Bản Mini-App
+- **`v2.24.0` (2026-12-14)**: Bổ sung hệ thống **3 cấp độ tốc độ & độ khó (`🟢 Dễ — Làm quen` • `🟡 Vừa — Tiêu chuẩn` • `🔴 Khó — Cao thủ`)** áp dụng đồng bộ cho cả 7 trò chơi (`getBrainDrillTuning`), mặc định `🟢 Dễ` cho người mới (Dual N-Back `N=1` chậm `4.2s/lượt` kèm thanh đếm nhịp từng lượt, Stroop 1 luật không đảo bẫy, Memory Span chớp lâu `2.6s` & 3–4 chữ số, Conan ưu tiên vụ ★ cơ bản), kèm bộ chọn nhanh ở Phòng Tập + màn Luật Chơi.
+- **`v2.23.2` (2026-12-14)**: Gỡ nhãn nổi thò ra ngoài viền trên của vòng Spotlight (từng đè chữ phần tử phía trên), thu gọn viền Spotlight (`6px`) và tăng khoảng thoáng `gap: 22px` để giao diện mô phỏng sạch hoàn toàn 100%.
+- **`v2.23.1` (2026-12-14)**: Chuyển **Hướng Dẫn Trực Quan** sang **bố cục 2 cột tách biệt** (*Trái: bàn chơi 100% không bị che • Phải: bảng hướng dẫn cố định + lộ trình các bước*) kèm **mũi tên cong SVG phát sáng** chỉ thẳng vào vùng Spotlight và hạ độ tối nền (`0.72 → 0.36`) để luôn thấy rõ toàn bộ hình ảnh bàn chơi.
+- **`v2.23.0` (2026-12-14)**: Ra mắt hệ thống **🎓 Hướng Dẫn Trực Quan Cầm Tay Chỉ Việc (`InteractiveBrainTutorial.tsx`)** cho toàn bộ **7 trò chơi**: mô phỏng trực tiếp bàn chơi thật, vòng cắt **Spotlight + mũi tên chỉ vùng + thẻ hướng dẫn nổi**, kết hợp bước *Xem & Hiểu* (chờ bấm hiểu rồi mới qua) và *Thực Hành Thật Tại Chỗ* (bấm đúng phím/ô ngay trên màn mô phỏng), mở 1 chạm từ thẻ bài tập, màn luật chơi hoặc màn tạm dừng.
+- **`v2.21.0` (2026-12-14)**: Nâng cấp toàn diện UX & bổ sung **Trò Chơi #7: 🕵️ Thám Tử Conan — Phá Án & Suy Luận** (`src/data/detectiveCasesData.ts` — 20 hồ sơ trinh thám thủ công + sinh vụ án vô hạn, thẻ manh mối ghim nghi ngờ, Kính Lúp gợi ý `H`, màn lật mở *"Sự thật chỉ có một!"* 3 bước). Bổ sung **Màn Phổ Biến Luật & Ví Dụ Trực Quan** cho toàn bộ 7 trò + Mạch 3 Phút, tùy chỉnh trước trận, đếm ngược `3-2-1`, nút **⏸ Tạm dừng (`P`)** & **❓ Xem luật** trong trận và bố cục 2 Hero + 6 thẻ đối xứng.
 - **`v2.20.0` (2026-12-14)**: Ra mắt hoàn chỉnh Mini-App #7 **MindSharp — Luyện Não Khoa Học (`BRAIN`, `Alt + 7`)** với 6 bài tập nhận thức sinh đề vô hạn (*Tính Nhẩm Siêu Tốc, Dual N-Back, Stroop Xung Đột, Chuyển Ngữ Cảnh đo Switch Cost, Suy Luận Logic & Ma Trận Raven, Trí Nhớ Không Gian & Đảo Chuỗi*), mạch **Khởi Động Não 3 Phút**, độ khó tự thích nghi, Radar 5 Trụ Cột SVG, lịch sử có bộ lọc, 6 bí kíp tính nhẩm + khoa học chống úng não và tự động đồng bộ vào Quỹ Thời Gian & Đỉnh Núi Lên Núi.

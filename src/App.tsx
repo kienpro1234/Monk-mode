@@ -16,6 +16,7 @@ import {
   Edit3,
   FileText,
   Flame,
+  Globe,
   History,
   KeyRound,
   Languages,
@@ -24,6 +25,7 @@ import {
   Mountain,
   NotebookPen,
   PieChart,
+  RefreshCw,
   Scale,
   ScrollText,
   Search,
@@ -45,6 +47,7 @@ import {
   BrainDrillId,
   BrainHubData,
   BrainSubTab,
+  CaptureHubData,
   ConfirmDeleteTarget,
   DailyBriefingRecord,
   DailyBudgetSubTask,
@@ -68,6 +71,8 @@ import {
   SacredScrollEntity,
   SavedScheduleProfile,
   SIDE_QUEST_GOAL_ID,
+  SparkCaptureItem,
+  SparkCaptureSubTab,
   StrikeProofPhotoItem,
   SuperAppId,
   SurvivalDayRecord,
@@ -75,11 +80,13 @@ import {
   TimeAuditConfig,
   TodoActivityType,
   ToolsHubData,
+  TranslateHubData,
   ViolationRootCause,
   WorkShiftMode,
   ZoomedPhotoPayload,
 } from './types/models';
 import {
+  AppBuildInfo,
   DaemonTrayEventPayload,
   DesktopPomoWidgetStatePayload,
   desktopBridge,
@@ -164,6 +171,18 @@ import { NotesAppView, NotesSubTab } from './views/NotesAppView';
 import { PasswordVaultView } from './views/PasswordVaultView';
 import { FitnessHubView, FitnessSubTab } from './views/FitnessHubView';
 import { BrainGymView } from './views/BrainGymView';
+import { SparkCaptureView } from './views/SparkCaptureView';
+import { TranslateView } from './views/TranslateView';
+import {
+  computeCaptureStats,
+  convertSparkToMindsetNote,
+  normalizeCaptureHubData,
+} from './services/sparkCaptureEngine';
+import {
+  TRANSLATE_LANG_META,
+  normalizeTranslateHubData,
+} from './services/translateEngine';
+import { normalizeNotesHubData } from './services/notesEngine';
 import {
   computeBrainProfileStats,
   normalizeBrainHubData,
@@ -254,7 +273,7 @@ class ViewErrorBoundary extends React.Component<
 }
 
 export const App: React.FC = () => {
-  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, TOOLS = Tiện Ích, NOTES = MindVault, VAULT = Két Mật Khẩu, FITNESS = Body Forge 11 Nhóm Cơ, BRAIN = Luyện Não MindSharp)
+  // Super App Shell State (MONK = Lên Núi, CHINESE = Huáyǔ Hub, TOOLS = Tiện Ích, NOTES = MindVault, VAULT = Két Mật Khẩu, FITNESS = Body Forge 11 Nhóm Cơ, BRAIN = Luyện Não MindSharp, CAPTURE = Hộp Bắt Sóng SparkStream, TRANSLATE = Google Dịch 5 Ngôn Ngữ)
   const [activeSuperApp, setActiveSuperApp] = useState<SuperAppId>(() => {
     try {
       const saved = localStorage.getItem('LEN_NUI_ACTIVE_SUPER_APP_V1');
@@ -266,7 +285,9 @@ export const App: React.FC = () => {
         saved === 'NOTES' ||
         saved === 'VAULT' ||
         saved === 'FITNESS' ||
-        saved === 'BRAIN'
+        saved === 'BRAIN' ||
+        saved === 'CAPTURE' ||
+        saved === 'TRANSLATE'
       ) {
         return saved;
       }
@@ -284,6 +305,9 @@ export const App: React.FC = () => {
     drillId: BrainDrillId;
     nonce: number;
   } | null>(null);
+  const [captureInitialSubTab, setCaptureInitialSubTab] = useState<SparkCaptureSubTab>('STREAM');
+  const [captureFocusNonce, setCaptureFocusNonce] = useState<number>(0);
+  const [translateFocusNonce, setTranslateFocusNonce] = useState<number>(0);
 
   // Navigation & Clock State
   const [outerTab, setOuterTab] = useState<OuterNavTab>('GOALS_LIST');
@@ -701,7 +725,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tiện Ích), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu), Alt+6 (Thể Hình 11 Nhóm Cơ), Alt+7 (Luyện Não MindSharp)
+  // Global Super App hotkeys: Alt+1 (Monk), Alt+2 (Huáyǔ Hub), Alt+3 (Tiện Ích), Alt+4 (Ghi Chú & Tư Duy), Alt+5 (Két Mật Khẩu), Alt+6 (Thể Hình 11 Nhóm Cơ), Alt+7 (Luyện Não MindSharp), Alt+8 (Hộp Bắt Sóng SparkStream)
   useEffect(() => {
     const onAltSwitch = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || isFocusFullScreen) return;
@@ -726,11 +750,68 @@ export const App: React.FC = () => {
       } else if (e.key === '7') {
         e.preventDefault();
         handleSwitchSuperApp('BRAIN');
+      } else if (e.key === '8') {
+        e.preventDefault();
+        handleSwitchSuperApp('CAPTURE');
+        setCaptureFocusNonce((n) => n + 1);
+      } else if (e.key === '9') {
+        e.preventDefault();
+        handleSwitchSuperApp('TRANSLATE');
+        setTranslateFocusNonce((n) => n + 1);
       }
     };
     window.addEventListener('keydown', onAltSwitch);
     return () => window.removeEventListener('keydown', onAltSwitch);
   }, [isFocusFullScreen, handleSwitchSuperApp]);
+
+  // =========================================================================
+  // INSTANT HARD REFRESH (F5 / Ctrl+R) & LIVE NEW-BUILD DETECTOR
+  // =========================================================================
+  const initialBuildIdRef = useRef<string | null>(null);
+  const [availableUpdateInfo, setAvailableUpdateInfo] = useState<AppBuildInfo | null>(null);
+  const [isHardReloading, setIsHardReloading] = useState(false);
+
+  const handleHardRefreshApp = useCallback(() => {
+    setIsHardReloading(true);
+    void desktopBridge.hardReloadApp();
+  }, []);
+
+  useEffect(() => {
+    const onRefreshKey = (e: KeyboardEvent) => {
+      const keyLower = e.key.toLowerCase();
+      const isF5 = e.key === 'F5';
+      const isCtrlR = (e.ctrlKey || e.metaKey) && !e.altKey && keyLower === 'r';
+      if (isF5 || isCtrlR) {
+        e.preventDefault();
+        handleHardRefreshApp();
+      }
+    };
+    window.addEventListener('keydown', onRefreshKey);
+    return () => window.removeEventListener('keydown', onRefreshKey);
+  }, [handleHardRefreshApp]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const checkBuildVersion = async () => {
+      if (document.visibilityState === 'hidden') return;
+      const info = await desktopBridge.getAppBuildInfo();
+      if (cancelled || !info) return;
+      if (initialBuildIdRef.current === null) {
+        initialBuildIdRef.current = info.buildId;
+      } else if (info.buildId !== initialBuildIdRef.current) {
+        setAvailableUpdateInfo(info);
+      }
+    };
+    void checkBuildVersion();
+    const interval = window.setInterval(() => void checkBuildVersion(), 8000);
+    const onFocus = () => void checkBuildVersion();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
 
   const handleSavePasswordVaultEnvelope = useCallback(
     (nextEnvelope: EncryptedPasswordVaultEnvelope | null) => {
@@ -1117,6 +1198,155 @@ export const App: React.FC = () => {
       }));
     },
     [dbRef, todayStr, persistDb]
+  );
+
+  // =========================================================================
+  // MINI-APP #8: SPARKSTREAM (HỘP BẮT SÓNG & GHI NHỚ THÔNG MINH THAY ZALO)
+  // =========================================================================
+  const captureHubData = useMemo<CaptureHubData>(
+    () => normalizeCaptureHubData(db.captureHub),
+    [db.captureHub]
+  );
+
+  const captureTabPill = useMemo(() => {
+    const st = computeCaptureStats(captureHubData, todayStr);
+    if (st.inboxCount > 0) return `📥 ${st.inboxCount} mới`;
+    if (st.totalItems > 0) return `⚡ ${st.totalItems}`;
+    return '⚡ Mới';
+  }, [captureHubData, todayStr]);
+
+  const handleUpdateCaptureHub = useCallback(
+    (updater: (prev: CaptureHubData) => CaptureHubData) => {
+      persistDb((prev) => {
+        const current = normalizeCaptureHubData(prev.captureHub);
+        return {
+          ...prev,
+          captureHub: updater(current),
+        };
+      });
+    },
+    [persistDb]
+  );
+
+  const handlePromoteSparkToMindVault = useCallback(
+    (item: SparkCaptureItem) => {
+      const converted = convertSparkToMindsetNote(item);
+      soundEngine.playWoodblockStampSound();
+      persistDb((prev) => {
+        const currentNotes = normalizeNotesHubData(prev.notesHub);
+        const currentCapture = normalizeCaptureHubData(prev.captureHub);
+        return {
+          ...prev,
+          notesHub: {
+            ...currentNotes,
+            mindsetNotes: [converted, ...currentNotes.mindsetNotes],
+          },
+          captureHub: {
+            ...currentCapture,
+            items: currentCapture.items.map((it) =>
+              it.id === item.id
+                ? {
+                    ...it,
+                    status: it.status === 'INBOX' ? 'REVIEWED' : it.status,
+                    promotedToMindsetId: converted.id,
+                    updatedAt: Date.now(),
+                  }
+                : it
+            ),
+          },
+        };
+      });
+      showSternMessage(
+        '🚀 ĐÃ THĂNG HẠNG SANG KHO TƯ DUY MINDVAULT!',
+        `Đã lưu "${converted.title}" vào Mini-App Ghi Chú & Tư Duy (Alt+4) kèm toàn bộ ảnh, link nguồn và ghi chú nối tiếp!`,
+        'seal'
+      );
+    },
+    [persistDb, showSternMessage]
+  );
+
+  // =========================================================================
+  // MINI-APP #9: GOOGLE DỊCH NHANH 5 NGÔN NGỮ (TRANSLATE — ALT+9)
+  // =========================================================================
+  const translateHubData = useMemo<TranslateHubData>(
+    () => normalizeTranslateHubData(db.translateHub),
+    [db.translateHub]
+  );
+
+  const translateTabPill = useMemo(() => {
+    const srcFlag =
+      translateHubData.sourceLang === 'auto'
+        ? '✨'
+        : TRANSLATE_LANG_META[translateHubData.sourceLang].flag;
+    const tgtFlag = TRANSLATE_LANG_META[translateHubData.targetLang].flag;
+    return `${srcFlag}→${tgtFlag}`;
+  }, [translateHubData.sourceLang, translateHubData.targetLang]);
+
+  const handleUpdateTranslateHub = useCallback(
+    (updater: (prev: TranslateHubData) => TranslateHubData) => {
+      persistDb((prev) => {
+        const current = normalizeTranslateHubData(prev.translateHub);
+        return {
+          ...prev,
+          translateHub: updater(current),
+        };
+      });
+    },
+    [persistDb]
+  );
+
+  const handleSendTranslationToSparkCapture = useCallback(
+    (payload: {
+      sourceText: string;
+      translatedText: string;
+      sourceLangLabel: string;
+      targetLangLabel: string;
+      sourceTranslit?: string;
+      targetTranslit?: string;
+      langTag: string;
+    }) => {
+      const now = Date.now();
+      const translitLine = payload.sourceTranslit || payload.targetTranslit;
+      const bodyLines = [
+        `${payload.sourceText}`,
+        ...(translitLine ? [`(${translitLine})`] : []),
+        `→ ${payload.translatedText}`,
+      ];
+      const newSpark: SparkCaptureItem = {
+        id: `spark-tr-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        date: todayStr,
+        kind: 'QUOTE',
+        status: 'INBOX',
+        content: bodyLines.join('\n'),
+        takeaway: `Dịch nhanh (${payload.sourceLangLabel} → ${payload.targetLangLabel})`,
+        link: null,
+        imageUris: [],
+        tags: Array.from(new Set(['DịchNhanh', payload.langTag])),
+        followUps: [],
+        isPinned: false,
+        isFavorite: false,
+        reviewCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      soundEngine.playWoodblockStampSound();
+      persistDb((prev) => {
+        const currentCapture = normalizeCaptureHubData(prev.captureHub);
+        return {
+          ...prev,
+          captureHub: {
+            ...currentCapture,
+            items: [newSpark, ...currentCapture.items],
+          },
+        };
+      });
+      showSternMessage(
+        '⚡ ĐÃ LƯU VÀO HỘP BẮT SÓNG!',
+        `Đã gửi bản dịch (${payload.sourceLangLabel} → ${payload.targetLangLabel}) sang Mini-App #8 Hộp Bắt Sóng (Alt+8) để ôn lại sau.`,
+        'seal'
+      );
+    },
+    [todayStr, persistDb, showSternMessage]
   );
 
   const handleUpdateHuayuHub = useCallback(
@@ -5036,6 +5266,31 @@ export const App: React.FC = () => {
               <span className="super-app-tab-name">Luyện Não</span>
               <span className="super-app-tab-pill">{brainTabPill}</span>
             </button>
+
+            <button
+              type="button"
+              className={`super-app-tab ${activeSuperApp === 'CAPTURE' ? 'is-active is-capture' : ''}`}
+              onClick={() => handleSwitchSuperApp('CAPTURE')}
+              title="SparkStream — Hộp Bắt Sóng & Ghi Nhớ Thông Minh (Thay thế tự nhắn Zalo: dán ảnh Ctrl+V, link Facebook/YouTube, nối ghi chú & Góc Nhớ Lại) • Phím tắt Alt+8"
+            >
+              <Zap size={15} />
+              <span className="super-app-tab-name">Hộp Bắt Sóng</span>
+              <span className="super-app-tab-pill">{captureTabPill}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`super-app-tab ${activeSuperApp === 'TRANSLATE' ? 'is-active is-translate' : ''}`}
+              onClick={() => {
+                handleSwitchSuperApp('TRANSLATE');
+                setTranslateFocusNonce((n) => n + 1);
+              }}
+              title="Dịch Nhanh (Google Dịch 5 Ngôn Ngữ: Trung • Anh • Việt • Nhật • Hàn — Tự nhận diện, Pinyin/Romaji, Từ điển & Phát âm chuẩn) • Phím tắt Alt+9"
+            >
+              <Globe size={15} />
+              <span className="super-app-tab-name">Dịch Nhanh</span>
+              <span className="super-app-tab-pill">{translateTabPill}</span>
+            </button>
           </div>
 
           <div className="super-app-right-meta">
@@ -5111,8 +5366,34 @@ export const App: React.FC = () => {
               </button>
             )}
 
-            <span className="super-app-hotkey-hint" title="Phím tắt chuyển nhanh giữa 7 ứng dụng">
-              Alt + 1..7
+            <button
+              type="button"
+              className={`super-app-refresh-pill ${availableUpdateInfo ? 'has-update' : ''} ${
+                isHardReloading ? 'is-reloading' : ''
+              }`}
+              onClick={handleHardRefreshApp}
+              title={
+                availableUpdateInfo
+                  ? `Phát hiện bản cập nhật mới v${availableUpdateInfo.version}! Bấm hoặc nhấn F5 để nạp giao diện mới ngay lập tức (không cần tắt app).${
+                      availableUpdateInfo.serverNeedsRestart
+                        ? ' (Lưu ý: Server nền cũng có thay đổi — khởi động lại 1 lần từ System Tray nếu cần kích hoạt tính năng server mới.)'
+                        : ''
+                    }`
+                  : 'Làm mới ứng dụng & nạp phiên bản build mới nhất ngay (Phím tắt F5 hoặc Ctrl+R — tự lưu dữ liệu trước khi tải lại)'
+              }
+            >
+              <RefreshCw size={13} className={isHardReloading ? 'spin-icon' : ''} />
+              <span>
+                {isHardReloading
+                  ? 'Đang nạp...'
+                  : availableUpdateInfo
+                  ? `✨ Bản mới v${availableUpdateInfo.version} • F5`
+                  : 'F5'}
+              </span>
+            </button>
+
+            <span className="super-app-hotkey-hint" title="Phím tắt chuyển nhanh giữa 9 ứng dụng">
+              Alt + 1..9
             </span>
           </div>
         </div>
@@ -6341,6 +6622,29 @@ export const App: React.FC = () => {
           />
         )}
 
+        {!isFocusFullScreen && activeSuperApp === 'CAPTURE' && (
+          <SparkCaptureView
+            data={captureHubData}
+            todayStr={todayStr}
+            initialSubTab={captureInitialSubTab}
+            focusComposerNonce={captureFocusNonce}
+            onUpdateData={handleUpdateCaptureHub}
+            onPromoteToMindVault={handlePromoteSparkToMindVault}
+            onZoomPhoto={setZoomedHistoryPhoto}
+            onShowMessage={showSternMessage}
+          />
+        )}
+
+        {!isFocusFullScreen && activeSuperApp === 'TRANSLATE' && (
+          <TranslateView
+            data={translateHubData}
+            focusInputNonce={translateFocusNonce}
+            onUpdateData={handleUpdateTranslateHub}
+            onSendToSparkCapture={handleSendTranslationToSparkCapture}
+            onShowMessage={showSternMessage}
+          />
+        )}
+
         {!isFocusFullScreen && activeSuperApp === 'MONK' && !selectedGoal && (
           <>
             {outerTab === 'GOALS_LIST' && (
@@ -6793,6 +7097,24 @@ export const App: React.FC = () => {
           }
           handleSwitchSuperApp('BRAIN');
         }}
+        onOpenCaptureHub={(targetSubTab = 'STREAM') => {
+          setCaptureInitialSubTab(targetSubTab);
+          handleSwitchSuperApp('CAPTURE');
+          if (targetSubTab === 'STREAM') {
+            setCaptureFocusNonce((n) => n + 1);
+          }
+        }}
+        onOpenTranslateHub={(pair) => {
+          if (pair) {
+            handleUpdateTranslateHub((prev) => ({
+              ...prev,
+              sourceLang: pair.sourceLang,
+              targetLang: pair.targetLang,
+            }));
+          }
+          handleSwitchSuperApp('TRANSLATE');
+          setTranslateFocusNonce((n) => n + 1);
+        }}
         onSelectGoal={(goalId) => {
           handleSwitchSuperApp('MONK');
           soundEngine.playWoodenFish(0.6);
@@ -6812,6 +7134,7 @@ export const App: React.FC = () => {
           soundEngine.playWoodenFish(0.6);
           setSleepModalOpen(true);
         }}
+        onHardRefreshApp={handleHardRefreshApp}
       />
 
       {((focusedStrike && (isFocusMinimized || alwaysShowCornerHud)) ||
